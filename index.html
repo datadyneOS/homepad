@@ -7,6 +7,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="HomePad">
+<!-- Bump this whenever you upload a new version, so the iPad knows to update itself. -->
+<meta name="app-version" content="2026-12-03.1">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>HomePad</title>
 <style>
@@ -618,13 +620,15 @@ function openSettings() {
       <button class="menu-item" data-action="library">Add chores from the starter list</button>
       <button class="menu-item" data-action="rooms">Rooms</button>
       <button class="menu-item" data-action="backup">Backup &amp; restore</button>
+      <button class="menu-item" data-action="update">Check for update</button>
     </div>
     <h3>Night dimming</h3>
     <label class="check-row"><input type="checkbox" id="night-on" ${s.nightDim ? 'checked' : ''}> Dim the screen at night</label>
     <div class="row">From <select id="night-from">${hours(s.nightFrom)}</select> to <select id="night-to">${hours(s.nightTo)}</select></div>
     <h3>Start over</h3>
     <button class="btn danger" data-action="reset">Erase everything</button>
-    <p class="muted small" style="margin-top:16px">Tap a tile when a job is done. Press and hold a tile to see its history, edit, pause or delete it. Everything is saved on this iPad only.</p>`);
+    <p class="muted small" style="margin-top:16px">Tap a tile when a job is done. Press and hold a tile to see its history, edit, pause or delete it. Everything is saved on this iPad only.</p>
+    <p class="muted small">Version ${esc(APP_VERSION)}</p>`);
 }
 
 /* Starter library picker */
@@ -724,6 +728,7 @@ const actions = {
     save(); closeSheet(); render(); toast(editing ? 'Saved' : 'Added: ' + name);
   },
   'add-task': () => openEdit(null),
+  'update': () => checkForUpdate(true),
   'library': () => openLibrary(false),
   'rooms': openRooms,
   'backup': openBackup,
@@ -802,9 +807,55 @@ function applyNight() {
   $('#night').classList.toggle('on', !!s.nightDim && inWindow);
 }
 
+/* ---------- Updates ----------
+   The Home Screen app can keep an old copy of this page cached. We fetch the page fresh
+   (bypassing the cache), compare its app-version tag with ours, and reload if it's newer.
+   Saved chores are untouched: they live in localStorage, not in this file. */
+const APP_VERSION = (document.querySelector('meta[name=app-version]') || {}).content || 'dev';
+let lastTouch = Date.now();
+let pendingUpdate = false;
+document.addEventListener('pointerdown', () => { lastTouch = Date.now(); }, true);
+
+async function fetchLatestVersion() {
+  const res = await fetch(location.href.split('#')[0], { cache: 'reload' });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+  const meta = doc.querySelector('meta[name=app-version]');
+  return meta ? meta.content : null;
+}
+async function checkForUpdate(manual) {
+  if (manual) toast('Checking for updates…');
+  let latest;
+  try { latest = await fetchLatestVersion(); }
+  catch (e) { if (manual) toast("Couldn't check for updates. Is the Wi-Fi on?"); return; }
+  if (!latest || latest === APP_VERSION) {
+    pendingUpdate = false;
+    if (manual) toast("You're on the latest version (" + APP_VERSION + ')');
+    return;
+  }
+  // Guard against a reload loop if the device keeps serving the old copy anyway.
+  let tried = null;
+  try { tried = sessionStorage.getItem('homepad.reloadedFor'); } catch (e) {}
+  if (tried === latest) {
+    if (manual) toast('Update downloaded. Close and reopen HomePad to finish.');
+    return;
+  }
+  if (manual) { applyUpdate(latest); return; }
+  pendingUpdate = latest;   // automatic: wait until nobody is using the panel
+}
+function applyUpdate(latest) {
+  try { sessionStorage.setItem('homepad.reloadedFor', latest); } catch (e) {}
+  toast('Updating…');
+  setTimeout(() => location.reload(), 700);
+}
+function idle() { return !backdrop.classList.contains('open') && !press && Date.now() - lastTouch > 120000; }
+setTimeout(() => checkForUpdate(false), 60000);              // shortly after opening
+setInterval(() => checkForUpdate(false), 6 * 3600000);       // and every 6 hours
+
 /* ---------- Clock ---------- */
 function tick() {
   applyNight();
+  if (pendingUpdate && idle()) { applyUpdate(pendingUpdate); return; }
   if (press || frozen) { renderHeader(Date.now()); return; }
   render();
 }

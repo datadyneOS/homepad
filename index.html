@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="HomePad">
 <!-- Bump this whenever you upload a new version, so the iPad knows to update itself. -->
-<meta name="app-version" content="2026-12-03.1">
+<meta name="app-version" content="2026-12-03.3">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>HomePad</title>
 <style>
@@ -107,7 +107,9 @@ main { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 4p
 .btn.danger { color: var(--danger); }
 .status-line { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; margin: 6px 0 4px; }
 .history { list-style: none; padding: 0; margin: 0; }
-.history li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.history li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.history li .grow { flex: 1; }
+.btn.small-btn { padding: 6px 12px; font-size: 14px; }
 label.field { display: block; margin-top: 14px; font-weight: 600; font-size: 14px; }
 label.field > input, label.field > select, label.field > .row { margin-top: 6px; }
 label.field > select { display: block; min-width: 260px; }
@@ -296,6 +298,19 @@ function save() {
   catch (e) { toast('Could not save on this device'); }
 }
 let state = load();
+// Each chore keeps `base`: the estimated "last done" it was created with. Its real "last done" is the
+// newest entry in its history, or `base` if it has no history yet (e.g. after removing a mistaken tap).
+function normalize(s) {
+  s.tasks.forEach(t => {
+    if (!Array.isArray(t.history)) t.history = [];
+    // Chores saved before `base` existed: assume they were due when first recorded.
+    if (typeof t.base !== 'number') t.base = t.history.length ? Math.min(...t.history) - t.every * DAY : t.lastDone;
+    recompute(t);
+  });
+  return s;
+}
+function recompute(t) { t.lastDone = t.history.length ? Math.max(...t.history) : t.base; }
+if (state) normalize(state);
 const firstRun = !state;
 if (!state) state = freshState();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
@@ -311,7 +326,7 @@ function ensureRoom(name) {
   return r;
 }
 function addTask(roomId, name, every, startAt) {
-  const t = { id: uid(), roomId, name: name.trim(), every, lastDone: startAt, history: [], paused: false };
+  const t = { id: uid(), roomId, name: name.trim(), every, base: startAt, lastDone: startAt, history: [], paused: false };
   state.tasks.push(t);
   return t;
 }
@@ -331,11 +346,13 @@ function span(d) {
   const m = Math.round(d / 30);
   return m + (m === 1 ? ' month' : ' months');
 }
+// Counts calendar days (today, tomorrow, …) rather than 24-hour blocks.
 function dueText(t, now) {
-  const days = (t.lastDone + t.every * DAY - now) / DAY;
-  if (days >= 1) return 'Due in ' + span(Math.floor(days));
-  if (days > -1) return 'Due today';
-  return span(Math.floor(-days)) + ' overdue';
+  const days = Math.round((startOfDay(t.lastDone + t.every * DAY) - startOfDay(now)) / DAY);
+  if (days > 1) return 'Due in ' + span(days);
+  if (days === 1) return 'Due tomorrow';
+  if (days === 0) return 'Due today';
+  return span(-days) + ' overdue';
 }
 function everyShort(d) {
   if (d === 1) return 'Daily';
@@ -473,7 +490,8 @@ function markDone(id, when) {
   t.history.push(ts);
   t.history.sort((a, b) => a - b);
   if (t.history.length > 30) t.history.shift();
-  t.lastDone = Math.max(t.lastDone, ts);
+  // A real record always beats the estimate a chore was created with, even if it's older.
+  recompute(t);
   save();
   frozen = { ids: [...grid.querySelectorAll('.tile')].map(el => el.dataset.id), until: Date.now() + 2500 };
   render();
@@ -481,7 +499,7 @@ function markDone(id, when) {
   if (el && !when) el.classList.add('just-done');
   setTimeout(render, 2600);
   toast('Done: ' + t.name, 'Undo', () => {
-    t.lastDone = before.lastDone; t.history = before.history;
+    t.history = before.history; recompute(t);
     save(); frozen = null; render();
   });
 }
@@ -517,7 +535,7 @@ function toast(msg, actionLabel, fn) {
   if (actionLabel) el.querySelector('button').onclick = () => { fn(); hideToast(); };
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(hideToast, actionLabel ? 7000 : 2500);
+  toastTimer = setTimeout(hideToast, actionLabel ? 15000 : 2500);
 }
 function hideToast() { $('#toast').classList.remove('show'); }
 
@@ -560,7 +578,8 @@ function openTask(id) {
   ctx = { id };
   const now = Date.now();
   const hist = t.history.slice(-6).reverse()
-    .map(ts => `<li>${fmtDate(ts)} <span class="muted">· ${ago(ts, now)}</span></li>`).join('')
+    .map(ts => `<li><span class="grow">${fmtDate(ts)} <span class="muted">· ${ago(ts, now)}</span></span>
+      <button class="btn small-btn" data-action="hist-del" data-ts="${ts}" aria-label="Remove this record">Remove</button></li>`).join('')
     || '<li class="muted">No record yet</li>';
   openSheet(`
     <div class="sheet-head"><div><h2>${esc(t.name)}</h2><div class="muted">${esc(roomName(t.roomId))} · ${everyText(t.every)}</div></div>${closeBtn}</div>
@@ -573,7 +592,7 @@ function openTask(id) {
       <input type="date" id="done-date" max="${isoDate(now)}" value="${isoDate(now - DAY)}">
       <button class="btn" data-action="done-date">Save</button>
     </div>
-    <h3>Recently done</h3><ul class="history">${hist}</ul>
+    <h3>Recently done</h3><p class="muted small">Tapped by mistake? Remove the record and the chore goes back to how it was.</p><ul class="history">${hist}</ul>
     <div class="row split">
       <button class="btn" data-action="edit">Edit</button>
       <button class="btn" data-action="pause">${t.paused ? 'Resume' : 'Pause (e.g. for winter)'}</button>
@@ -695,6 +714,14 @@ const actions = {
     const id = ctx.id; closeSheet(); markDone(id, ts);
   },
   'edit': () => openEdit(ctx.id),
+  'hist-del': async b => {
+    const t = task(ctx.id), ts = +b.dataset.ts;
+    if (!(await ask(`Remove the record for ${fmtDate(ts)}?`, 'Remove'))) return;
+    const i = t.history.indexOf(ts);
+    if (i >= 0) t.history.splice(i, 1);
+    recompute(t); save(); render(); openTask(t.id);
+    toast('Record removed');
+  },
   'pause': () => {
     const t = task(ctx.id);
     t.paused = !t.paused; save(); closeSheet(); render();
@@ -777,7 +804,7 @@ const actions = {
     try { s = JSON.parse($('#backup-in').value); } catch (e) { s = null; }
     if (!s || s.version !== 1 || !Array.isArray(s.tasks) || !Array.isArray(s.rooms)) { toast("That doesn't look like a HomePad backup"); return; }
     if (!(await ask('Replace all chores on this iPad with the backup?', 'Replace'))) return;
-    state = s; save(); closeSheet(); render(); toast('Backup restored');
+    state = normalize(s); save(); closeSheet(); render(); toast('Backup restored');
   },
   'reset': async () => {
     if (!(await ask('Erase every chore and room on this iPad? This cannot be undone.', 'Erase'))) return;

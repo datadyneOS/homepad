@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="HomePad">
 <!-- Bump this whenever you upload a new version, so the iPad knows to update itself. -->
-<meta name="app-version" content="2026-12-03.3">
+<meta name="app-version" content="2026-12-03.4">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>HomePad</title>
 <style>
@@ -67,6 +67,8 @@ main { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 4p
 .tile-due { font-weight: 600; }
 .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: hsl(var(--h) 40% 86%); }
 .bar i { display: block; height: 100%; background: hsl(var(--h) 72% 46%); transition: width 0.6s ease; }
+.tile.soon { background: hsl(32 92% 89%); border-color: hsl(32 75% 70%); }
+.tile.soon .bar i { background: hsl(30 85% 50%); }
 .tile.due { background: hsl(var(--h) 80% 91%); border-color: hsl(var(--h) 60% 75%); }
 .tile.late { background: hsl(0 78% 86%); border-color: hsl(0 60% 66%); }
 .tile.paused { background: var(--card); border-style: dashed; border-color: var(--line); opacity: 0.6; }
@@ -78,6 +80,8 @@ main { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 4p
   .tile-room, .tile-foot { color: hsl(var(--h) 30% 72%); }
   .bar { background: hsl(var(--h) 25% 24%); }
   .bar i { background: hsl(var(--h) 70% 52%); }
+  .tile.soon { background: hsl(30 50% 20%); border-color: hsl(30 50% 34%); }
+  .tile.soon .bar i { background: hsl(30 85% 55%); }
   .tile.due { background: hsl(var(--h) 45% 21%); border-color: hsl(var(--h) 45% 34%); }
   .tile.late { background: hsl(0 50% 24%); border-color: hsl(0 45% 38%); }
 }
@@ -335,10 +339,19 @@ const staggered = every => Date.now() - Math.random() * 0.85 * every * DAY;
 
 /* ---------- Urgency & text helpers ---------- */
 const ratio = (t, now) => (now - t.lastDone) / (t.every * DAY);
-function hueFor(r) {               // 140 = green, ~35 = orange, 0 = red
-  if (r <= 0.5) return 140;
-  if (r >= 1) return 0;
-  return Math.round(140 * (1 - (r - 0.5) / 0.5));
+// Colour stages, by calendar days until due:
+//   ok (green)      – plenty of time left
+//   soon (orange)   – the last quarter of the cycle (at least the day before), up to and including the due day
+//   overdue (red)   – past the due day; 'late' is a deeper red once it's half a cycle (min. 2 days) overdue
+const STAGE_HUE = { ok: 140, soon: 30, overdue: 0, late: 0, paused: 220 };
+const STAGE_RANK = { paused: -1, ok: 0, soon: 1, overdue: 2, late: 3 };
+const daysUntilDue = (t, now) => Math.round((startOfDay(t.lastDone + t.every * DAY) - startOfDay(now)) / DAY);
+function stage(t, now) {
+  if (t.paused) return 'paused';
+  const d = daysUntilDue(t, now);
+  if (d < 0) return -d >= Math.max(2, Math.ceil(t.every / 2)) ? 'late' : 'overdue';
+  if (d <= Math.max(1, Math.ceil(t.every / 4))) return 'soon';
+  return 'ok';
 }
 function span(d) {
   if (d < 14) return d + (d === 1 ? ' day' : ' days');
@@ -348,7 +361,7 @@ function span(d) {
 }
 // Counts calendar days (today, tomorrow, …) rather than 24-hour blocks.
 function dueText(t, now) {
-  const days = Math.round((startOfDay(t.lastDone + t.every * DAY) - startOfDay(now)) / DAY);
+  const days = daysUntilDue(t, now);
   if (days > 1) return 'Due in ' + span(days);
   if (days === 1) return 'Due tomorrow';
   if (days === 0) return 'Due today';
@@ -406,16 +419,23 @@ function renderHeader(now) {
   $('#clock').textContent = d.toLocaleTimeString('en-IE', { hour: '2-digit', minute: '2-digit' });
   $('#date').textContent = d.toLocaleDateString('en-IE', { weekday: 'long', day: 'numeric', month: 'long' });
   const active = state.tasks.filter(t => !t.paused);
-  const due = active.filter(t => ratio(t, now) >= 1).length;
+  const stages = active.map(t => stage(t, now));
+  const over = stages.filter(x => x === 'overdue' || x === 'late').length;
+  const soon = stages.filter(x => x === 'soon').length;
+  const parts = [];
+  if (over) parts.push(over + ' overdue');
+  if (soon) parts.push(soon + ' coming up');
   $('#summary').innerHTML = active.length === 0 ? '' :
-    due ? `<span class="dot" style="--h:0"></span>${due} due` : `<span class="dot" style="--h:140"></span>All caught up`;
+    `<span class="dot" style="--h:${over ? 0 : soon ? 30 : 140}"></span>` + (parts.length ? parts.join(' · ') : 'All caught up');
   $('#summary').classList.toggle('hidden', active.length === 0);
 }
 function renderChips(now) {
   if (filter !== 'all' && !room(filter)) filter = 'all';
   const worst = id => {
-    const rs = state.tasks.filter(t => !t.paused && (id === 'all' || t.roomId === id)).map(t => ratio(t, now));
-    return rs.length ? hueFor(Math.max(...rs)) : null;
+    const ranks = state.tasks.filter(t => !t.paused && (id === 'all' || t.roomId === id)).map(t => STAGE_RANK[stage(t, now)]);
+    if (!ranks.length) return null;
+    const top = Math.max(...ranks);
+    return STAGE_HUE[Object.keys(STAGE_RANK).find(k => STAGE_RANK[k] === top)];
   };
   const chip = (id, label) => {
     const h = worst(id);
@@ -426,9 +446,9 @@ function renderChips(now) {
 }
 function tileHTML(t, now) {
   const r = ratio(t, now);
-  const h = t.paused ? 220 : hueFor(r);
-  const cls = ['tile'];
-  if (t.paused) cls.push('paused'); else if (r >= 1.5) cls.push('late'); else if (r >= 1) cls.push('due');
+  const st = stage(t, now);
+  const h = STAGE_HUE[st];
+  const cls = ['tile', { paused: 'paused', late: 'late', overdue: 'due', soon: 'soon', ok: 'ok' }[st]];
   return `<div class="${cls.join(' ')}" data-id="${t.id}" style="--h:${h}" role="button">
     ${filter === 'all' ? `<div class="tile-room">${esc(roomName(t.roomId))}</div>` : ''}
     <div class="tile-name">${esc(t.name)}</div>
@@ -583,7 +603,7 @@ function openTask(id) {
     || '<li class="muted">No record yet</li>';
   openSheet(`
     <div class="sheet-head"><div><h2>${esc(t.name)}</h2><div class="muted">${esc(roomName(t.roomId))} · ${everyText(t.every)}</div></div>${closeBtn}</div>
-    <div class="status-line"><span class="dot" style="--h:${t.paused ? 220 : hueFor(ratio(t, now))}"></span>${t.paused ? 'Paused' : dueText(t, now)}</div>
+    <div class="status-line"><span class="dot" style="--h:${STAGE_HUE[stage(t, now)]}"></span>${t.paused ? 'Paused' : dueText(t, now)}</div>
     <div class="row">
       <button class="btn primary" data-action="done">✓ Mark done now</button>
       <button class="btn" data-action="show-date">Done on another day…</button>

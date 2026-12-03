@@ -6,9 +6,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Homepad">
+<meta name="apple-mobile-web-app-title" content="HomePad">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<title>Homepad</title>
+<title>HomePad</title>
 <style>
 /* ===================== Theme ===================== */
 :root {
@@ -142,7 +142,7 @@ input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); f
 </head>
 <body>
 <header>
-  <div class="brand"><h1>Homepad</h1><div class="date" id="date"></div></div>
+  <div class="brand"><h1>HomePad</h1><div class="date" id="date"></div></div>
   <div class="spacer"></div>
   <div class="summary" id="summary"></div>
   <div class="clock" id="clock"></div>
@@ -161,7 +161,7 @@ input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); f
 'use strict';
 
 /* =================================================================
-   Homepad — a wall-panel chore board.
+   HomePad — a wall-panel chore board.
    Every chore has an interval ("every N days") and a "last done" time.
    Its colour runs green → orange → red as it approaches due.
    Tap a tile = done (with Undo). Long-press = details / edit.
@@ -632,7 +632,7 @@ const libKey = (roomN, name) => roomN.toLowerCase() + '|' + name.toLowerCase();
 function openLibrary(first) {
   const have = new Set(state.tasks.map(t => libKey(roomName(t.roomId), t.name)));
   let html = first
-    ? `<h2>Welcome to Homepad</h2><p class="muted">Untick anything that doesn't apply to your house. You can change intervals, add your own chores and rooms, or come back to this list later.</p>`
+    ? `<h2>Welcome to HomePad</h2><p class="muted">Untick anything that doesn't apply to your house. You can change intervals, add your own chores and rooms, or come back to this list later.</p>`
     : `<div class="sheet-head"><h2>Starter chores</h2>${closeBtn}</div><p class="muted">Tick the chores to add. Ones you already have are greyed out.</p>`;
   LIBRARY.forEach(([roomN, items], ri) => {
     html += `<div class="lib-room"><button class="lib-room-head" data-action="lib-toggle" data-r="${ri}">${esc(roomN)}<span class="muted small">all / none</span></button><ul>`;
@@ -770,7 +770,7 @@ const actions = {
   'restore': async () => {
     let s;
     try { s = JSON.parse($('#backup-in').value); } catch (e) { s = null; }
-    if (!s || s.version !== 1 || !Array.isArray(s.tasks) || !Array.isArray(s.rooms)) { toast("That doesn't look like a Homepad backup"); return; }
+    if (!s || s.version !== 1 || !Array.isArray(s.tasks) || !Array.isArray(s.rooms)) { toast("That doesn't look like a HomePad backup"); return; }
     if (!(await ask('Replace all chores on this iPad with the backup?', 'Replace'))) return;
     state = s; save(); closeSheet(); render(); toast('Backup restored');
   },

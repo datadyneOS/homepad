@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Homepad">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Homepad</title>
+<style>
+/* ===================== Theme ===================== */
+:root {
+  --bg: #f3f0e9; --fg: #1f2328; --muted: #6b6f76; --card: #ffffff; --line: #e3ded3;
+  --accent: #2f7a55; --danger: #c0392b; --radius: 18px;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #121417; --fg: #eceef1; --muted: #9aa0a8; --card: #1d2025; --line: #2b2f36; --accent: #3f9e6e; --danger: #ff6b5b; }
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+  font: 16px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }
+body { display: flex; flex-direction: column; overflow: hidden; overscroll-behavior: none;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  -webkit-user-select: none; user-select: none; }
+input, textarea, select { -webkit-user-select: text; user-select: text; }
+button { font: inherit; color: inherit; cursor: pointer; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+.hidden { display: none !important; }
+
+/* ===================== Header ===================== */
+header { display: flex; align-items: center; gap: 16px; padding: 18px 24px 8px; flex: none; }
+.brand h1 { margin: 0; font-size: 28px; letter-spacing: -0.02em; font-weight: 700; }
+.brand .date { color: var(--muted); font-size: 15px; }
+.spacer { flex: 1; }
+.summary { padding: 8px 14px; border-radius: 999px; background: var(--card); border: 1px solid var(--line);
+  font-weight: 600; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+.clock { font-size: 30px; font-variant-numeric: tabular-nums; font-weight: 600; letter-spacing: -0.02em; }
+.icon-btn { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--card);
+  font-size: 20px; display: grid; place-items: center; padding: 0; flex: none; }
+#gear.holding { transform: scale(0.9); transition: transform 0.7s ease; }
+
+/* ===================== Room chips ===================== */
+nav { display: flex; gap: 8px; padding: 6px 24px 12px; overflow-x: auto; scrollbar-width: none; flex: none; }
+nav::-webkit-scrollbar { display: none; }
+.chip { flex: none; display: flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--card); font-size: 15px; font-weight: 500; }
+.chip.on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: hsl(var(--h) 70% 48%); flex: none; }
+
+/* ===================== Tiles ===================== */
+main { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 4px 24px 32px;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; align-content: start; }
+.tile { position: relative; overflow: hidden; min-height: 128px; padding: 14px 16px 20px; border-radius: var(--radius);
+  background: hsl(var(--h) 70% 94%); border: 1px solid hsl(var(--h) 45% 84%);
+  display: flex; flex-direction: column; gap: 4px; -webkit-touch-callout: none;
+  transition: transform 0.15s ease, background-color 0.6s ease; }
+.tile.pressing { transform: scale(0.97); }
+.tile-room { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; color: hsl(var(--h) 35% 35%); }
+.tile-name { font-size: 18px; font-weight: 600; line-height: 1.25; flex: 1; }
+.tile-foot { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; color: hsl(var(--h) 30% 30%); }
+.tile-due { font-weight: 600; }
+.bar { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: hsl(var(--h) 40% 86%); }
+.bar i { display: block; height: 100%; background: hsl(var(--h) 72% 46%); transition: width 0.6s ease; }
+.tile.due { background: hsl(var(--h) 80% 91%); border-color: hsl(var(--h) 60% 75%); }
+.tile.late { background: hsl(0 78% 86%); border-color: hsl(0 60% 66%); }
+.tile.paused { background: var(--card); border-style: dashed; border-color: var(--line); opacity: 0.6; }
+.tile.just-done::after { content: "✓"; position: absolute; inset: 0; display: grid; place-items: center;
+  font-size: 56px; font-weight: 700; color: #fff; background: hsl(140 55% 40% / 0.92); animation: done 1.8s ease forwards; }
+@keyframes done { 0% { opacity: 0; transform: scale(0.92); } 15% { opacity: 1; transform: scale(1); } 70% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-color-scheme: dark) {
+  .tile { background: hsl(var(--h) 35% 17%); border-color: hsl(var(--h) 35% 26%); }
+  .tile-room, .tile-foot { color: hsl(var(--h) 30% 72%); }
+  .bar { background: hsl(var(--h) 25% 24%); }
+  .bar i { background: hsl(var(--h) 70% 52%); }
+  .tile.due { background: hsl(var(--h) 45% 21%); border-color: hsl(var(--h) 45% 34%); }
+  .tile.late { background: hsl(0 50% 24%); border-color: hsl(0 45% 38%); }
+}
+.empty { grid-column: 1 / -1; text-align: center; padding: 80px 20px; color: var(--muted); font-size: 18px; }
+
+/* ===================== Toast ===================== */
+#toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translate(-50%, 140%);
+  background: #23262b; color: #fff; border-radius: 999px; padding: 10px 10px 10px 20px; display: flex; align-items: center; gap: 14px;
+  font-size: 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.25); transition: transform 0.25s ease; z-index: 30; max-width: 90vw; }
+#toast.show { transform: translate(-50%, 0); }
+#toast:not(:has(button)) { padding-right: 20px; }
+#toast button { background: #fff; color: #23262b; border: 0; border-radius: 999px; padding: 8px 16px; font-weight: 700; }
+
+/* ===================== Sheets (dialogs) ===================== */
+#backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.38); display: none; align-items: center; justify-content: center; z-index: 20; }
+#backdrop.open { display: flex; }
+#sheet { width: min(620px, 92vw); max-height: 88vh; overflow-y: auto; background: var(--card); border-radius: 22px;
+  padding: 22px 24px; box-shadow: 0 20px 60px rgba(0,0,0,0.3); }
+#sheet h2 { margin: 0 0 2px; font-size: 22px; letter-spacing: -0.01em; }
+#sheet h3 { margin: 20px 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+#sheet p { margin: 6px 0; }
+.sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
+.row.split { justify-content: space-between; }
+.btn { padding: 11px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); font-weight: 600; font-size: 16px; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.danger { color: var(--danger); }
+.status-line { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; margin: 6px 0 4px; }
+.history { list-style: none; padding: 0; margin: 0; }
+.history li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+label.field { display: block; margin-top: 14px; font-weight: 600; font-size: 14px; }
+label.field > input, label.field > select, label.field > .row { margin-top: 6px; }
+label.field > select { display: block; min-width: 260px; }
+input[type=text], input[type=number], input[type=date], select, textarea {
+  font-size: 17px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+input[type=text] { width: 100%; }
+input[type=number] { width: 90px; }
+textarea { width: 100%; height: 110px; font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+.menu { display: flex; flex-direction: column; gap: 8px; }
+.menu-item { text-align: left; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); font-size: 17px; font-weight: 600; }
+.check-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 16px; }
+input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
+.lib-room { margin-top: 14px; }
+.lib-room-head { display: flex; justify-content: space-between; width: 100%; background: none; border: 0; padding: 6px 0;
+  font-size: 17px; font-weight: 700; border-bottom: 1px solid var(--line); }
+.lib-room ul { list-style: none; margin: 0; padding: 0; }
+.lib-room li label { display: flex; align-items: center; gap: 12px; padding: 9px 0; }
+.lib-room li label .grow { flex: 1; }
+.sheet-foot { position: sticky; bottom: -22px; background: var(--card); display: flex; justify-content: flex-end; gap: 10px;
+  padding: 14px 0 22px; margin-bottom: -22px; border-top: 1px solid var(--line); margin-top: 16px; }
+.room-row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.room-row input { flex: 1; }
+
+/* ===================== Confirm dialog ===================== */
+#confirm { position: fixed; inset: 0; background: rgba(0,0,0,0.45); display: none; align-items: center; justify-content: center; z-index: 40; }
+#confirm.open { display: flex; }
+.confirm-box { width: min(420px, 90vw); background: var(--card); border-radius: 18px; padding: 20px 22px; box-shadow: 0 20px 60px rgba(0,0,0,0.3); font-size: 17px; }
+.confirm-box p { margin: 0 0 8px; }
+
+/* ===================== Night dimming ===================== */
+#night { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 3s ease; z-index: 50; }
+#night.on { opacity: 0.55; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><h1>Homepad</h1><div class="date" id="date"></div></div>
+  <div class="spacer"></div>
+  <div class="summary" id="summary"></div>
+  <div class="clock" id="clock"></div>
+  <button class="icon-btn" id="gear" aria-label="Settings (hold)">⚙︎</button>
+</header>
+<nav id="chips"></nav>
+<main id="grid"></main>
+<div id="toast"></div>
+<div id="backdrop"><div id="sheet"></div></div>
+<div id="confirm"><div class="confirm-box"><p id="confirm-msg"></p>
+  <div class="row" style="justify-content:flex-end"><button class="btn" id="confirm-no">Cancel</button><button class="btn danger" id="confirm-yes">OK</button></div>
+</div></div>
+<div id="night"></div>
+
+<script>
+'use strict';
+
+/* =================================================================
+   Homepad — a wall-panel chore board.
+   Every chore has an interval ("every N days") and a "last done" time.
+   Its colour runs green → orange → red as it approaches due.
+   Tap a tile = done (with Undo). Long-press = details / edit.
+   Hold the ⚙︎ button = settings. All data lives in localStorage.
+   ================================================================= */
+
+const DAY = 86400000;
+const STORE_KEY = 'homepad.v1';
+const LONG_PRESS_MS = 550;
+const GEAR_HOLD_MS = 700;
+
+/* ---------- Starter chore library: [room, [[chore, every N days], ...]] ---------- */
+const BATHROOM = [
+  ['Clean the toilet', 3],
+  ['Clean sink & taps', 3],
+  ['Change the towels', 4],
+  ['Clean the shower / bath', 7],
+  ['Clean the mirror', 7],
+  ['Mop the floor', 7],
+  ['Wash the bath mat', 14],
+  ['Clean toilet brush & holder', 30],
+  ['Clean shower screen or curtain', 30],
+  ['Descale the shower head', 60],
+  ['Scrub the grout', 90],
+  ['Clean the extractor fan', 90],
+];
+const LIBRARY = [
+  ['Kitchen', [
+    ['Wipe worktops & splashback', 2],
+    ['Clean the hob', 3],
+    ['Clean the sink & plughole', 7],
+    ['Sweep & mop the floor', 7],
+    ['Clean out the fridge', 7],
+    ['Clean the microwave', 7],
+    ['Deep clean the high chair', 7],
+    ['Swap sponges & dishcloths', 14],
+    ['Clean the dishwasher filter', 14],
+    ['Wipe small appliances', 14],
+    ['Wipe cupboard doors & handles', 30],
+    ['Hot-wash the empty dishwasher', 30],
+    ['Descale the kettle', 30],
+    ['Clean the kitchen bin', 30],
+    ['Clean the oven', 90],
+    ['Deep clean the fridge (shelves out)', 90],
+    ['Clean the extractor hood filter', 90],
+    ['Check food cupboards for out-of-date items', 90],
+    ['Clear out & tidy the freezer', 180],
+  ]],
+  ['Living Room', [
+    ['Vacuum', 4],
+    ['Light dust (surfaces & shelves)', 7],
+    ['Wipe TV screen & remotes', 14],
+    ['Vacuum the sofa & under cushions', 14],
+    ['Heavy dust (tops, frames, lamps)', 30],
+    ['Wash cushion covers & throws', 60],
+    ['Clean the windows (inside)', 60],
+    ['Wash or steam the curtains', 180],
+  ]],
+  ['Main Bathroom', BATHROOM],
+  ['Ensuite', BATHROOM],
+  ['Main Bedroom', [
+    ['Change the bed sheets', 7],
+    ['Vacuum', 7],
+    ['Light dust', 7],
+    ['Heavy dust (wardrobe tops, frames)', 30],
+    ['Vacuum the mattress', 90],
+    ['Flip or rotate the mattress', 90],
+    ['Wash pillows & duvet', 180],
+    ['Clear out the wardrobe', 180],
+  ]],
+  ["Kids' Room", [
+    ["Change the kids' bed sheets", 7],
+    ['Vacuum', 7],
+    ['Tidy & sort toys', 7],
+    ['Wipe surfaces, handles & toys', 14],
+    ['Sort out outgrown clothes', 90],
+    ['Wash soft toys', 90],
+    ['Rotate the mattress', 180],
+  ]],
+  ['Hall & Stairs', [
+    ['Vacuum hall, stairs & landing', 7],
+    ['Wipe banisters & handrail', 14],
+    ['Shake out & wash the doormat', 30],
+    ['Sort coats & shoes', 30],
+    ['Clean the front door', 60],
+  ]],
+  ['Laundry', [
+    ['Empty dryer water & clean lint filter', 7],
+    ['Wipe the washing machine door seal', 14],
+    ['Clean the detergent drawer', 30],
+    ['Run a hot maintenance wash', 30],
+    ['Clean the dryer condenser', 30],
+  ]],
+  ['Whole House', [
+    ['Wipe light switches & door handles', 14],
+    ['Test smoke & CO alarms', 30],
+    ['Clean the vacuum filter & brush', 30],
+    ['Wipe skirting boards', 60],
+    ['Dust the radiators', 60],
+    ['Cobwebs & ceiling corners', 60],
+    ['Vacuum under beds & furniture', 60],
+    ['Check first-aid kit & torches', 180],
+    ['Bleed the radiators', 365],
+  ]],
+  ['Outdoors', [
+    ['Sweep the path & front step', 14],
+    ['Mow the lawn', 14],
+    ['Weed the beds', 30],
+    ['Clean the wheelie bins', 60],
+    ['Tidy the shed', 90],
+    ['Clean the windows (outside)', 90],
+    ['Wash garden furniture', 180],
+    ['Clear the gutters', 365],
+  ]],
+];
+
+/* ---------- State ---------- */
+function freshState() {
+  return { version: 1, rooms: [], tasks: [], settings: { nightDim: true, nightFrom: 22, nightTo: 7 } };
+}
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE_KEY));
+    if (s && s.version === 1 && Array.isArray(s.tasks) && Array.isArray(s.rooms)) return s;
+  } catch (e) { /* fall through */ }
+  return null;
+}
+function save() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
+  catch (e) { toast('Could not save on this device'); }
+}
+let state = load();
+const firstRun = !state;
+if (!state) state = freshState();
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36);
+const task = id => state.tasks.find(t => t.id === id);
+const room = id => state.rooms.find(r => r.id === id);
+const roomName = id => (room(id) || { name: 'Other' }).name;
+function ensureRoom(name) {
+  name = name.trim();
+  let r = state.rooms.find(x => x.name.toLowerCase() === name.toLowerCase());
+  if (!r) { r = { id: uid(), name }; state.rooms.push(r); }
+  return r;
+}
+function addTask(roomId, name, every, startAt) {
+  const t = { id: uid(), roomId, name: name.trim(), every, lastDone: startAt, history: [], paused: false };
+  state.tasks.push(t);
+  return t;
+}
+// New chores start at a random point in their cycle so they don't all fall due on the same day.
+const staggered = every => Date.now() - Math.random() * 0.85 * every * DAY;
+
+/* ---------- Urgency & text helpers ---------- */
+const ratio = (t, now) => (now - t.lastDone) / (t.every * DAY);
+function hueFor(r) {               // 140 = green, ~35 = orange, 0 = red
+  if (r <= 0.5) return 140;
+  if (r >= 1) return 0;
+  return Math.round(140 * (1 - (r - 0.5) / 0.5));
+}
+function span(d) {
+  if (d < 14) return d + (d === 1 ? ' day' : ' days');
+  if (d < 60) return Math.round(d / 7) + ' weeks';
+  const m = Math.round(d / 30);
+  return m + (m === 1 ? ' month' : ' months');
+}
+function dueText(t, now) {
+  const days = (t.lastDone + t.every * DAY - now) / DAY;
+  if (days >= 1) return 'Due in ' + span(Math.floor(days));
+  if (days > -1) return 'Due today';
+  return span(Math.floor(-days)) + ' overdue';
+}
+function everyShort(d) {
+  if (d === 1) return 'Daily';
+  if (d === 7) return 'Weekly';
+  if (d % 7 === 0 && d <= 56) return d / 7 + ' wks';
+  if (d === 30) return 'Monthly';
+  if (d % 365 === 0) return d === 365 ? 'Yearly' : d / 365 + ' yrs';
+  if (d % 30 === 0) return d / 30 + ' mo';
+  return d + ' days';
+}
+function everyText(d) {
+  if (d === 1) return 'Every day';
+  if (d === 7) return 'Every week';
+  if (d % 7 === 0 && d <= 56) return 'Every ' + d / 7 + ' weeks';
+  if (d === 30) return 'Every month';
+  if (d % 365 === 0) return d === 365 ? 'Every year' : 'Every ' + d / 365 + ' years';
+  if (d % 30 === 0) return 'Every ' + d / 30 + ' months';
+  return 'Every ' + d + ' days';
+}
+function bestUnit(d) {
+  if (d % 365 === 0) return [d / 365, 365];
+  if (d % 30 === 0) return [d / 30, 30];
+  if (d % 7 === 0) return [d / 7, 7];
+  return [d, 1];
+}
+const startOfDay = ts => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const fmtDate = ts => new Date(ts).toLocaleDateString('en-IE', { weekday: 'short', day: 'numeric', month: 'short' });
+function ago(ts, now) {
+  const d = Math.round((startOfDay(now) - startOfDay(ts)) / DAY);
+  return d <= 0 ? 'today' : d === 1 ? 'yesterday' : d + ' days ago';
+}
+function isoDate(ts) {
+  const d = new Date(ts);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = s => document.querySelector(s);
+
+/* ---------- Rendering ---------- */
+const grid = $('#grid'), chips = $('#chips');
+let filter = 'all';
+let frozen = null;   // keeps tile order still for a moment after a tap, so the grid doesn't jump
+
+// Order: soonest due first (most overdue at the very top). Colour still comes from how far through its cycle a chore is.
+const dueAt = t => t.lastDone + t.every * DAY;
+function byUrgency(now) {
+  return (a, b) => (a.paused - b.paused) || (dueAt(a) - dueAt(b)) || a.name.localeCompare(b.name);
+}
+function renderHeader(now) {
+  const d = new Date(now);
+  $('#clock').textContent = d.toLocaleTimeString('en-IE', { hour: '2-digit', minute: '2-digit' });
+  $('#date').textContent = d.toLocaleDateString('en-IE', { weekday: 'long', day: 'numeric', month: 'long' });
+  const active = state.tasks.filter(t => !t.paused);
+  const due = active.filter(t => ratio(t, now) >= 1).length;
+  $('#summary').innerHTML = active.length === 0 ? '' :
+    due ? `<span class="dot" style="--h:0"></span>${due} due` : `<span class="dot" style="--h:140"></span>All caught up`;
+  $('#summary').classList.toggle('hidden', active.length === 0);
+}
+function renderChips(now) {
+  if (filter !== 'all' && !room(filter)) filter = 'all';
+  const worst = id => {
+    const rs = state.tasks.filter(t => !t.paused && (id === 'all' || t.roomId === id)).map(t => ratio(t, now));
+    return rs.length ? hueFor(Math.max(...rs)) : null;
+  };
+  const chip = (id, label) => {
+    const h = worst(id);
+    return `<button class="chip ${filter === id ? 'on' : ''}" data-room="${id}">${h === null ? '' : `<span class="dot" style="--h:${h}"></span>`}${esc(label)}</button>`;
+  };
+  const used = state.rooms.filter(r => state.tasks.some(t => t.roomId === r.id));
+  chips.innerHTML = state.tasks.length ? chip('all', 'Everything') + used.map(r => chip(r.id, r.name)).join('') : '';
+}
+function tileHTML(t, now) {
+  const r = ratio(t, now);
+  const h = t.paused ? 220 : hueFor(r);
+  const cls = ['tile'];
+  if (t.paused) cls.push('paused'); else if (r >= 1.5) cls.push('late'); else if (r >= 1) cls.push('due');
+  return `<div class="${cls.join(' ')}" data-id="${t.id}" style="--h:${h}" role="button">
+    ${filter === 'all' ? `<div class="tile-room">${esc(roomName(t.roomId))}</div>` : ''}
+    <div class="tile-name">${esc(t.name)}</div>
+    <div class="tile-foot"><span class="tile-due">${t.paused ? 'Paused' : dueText(t, now)}</span><span>${everyShort(t.every)}</span></div>
+    <div class="bar"><i style="width:${t.paused ? 0 : Math.min(100, Math.round(r * 100))}%"></i></div>
+  </div>`;
+}
+function render() {
+  const now = Date.now();
+  renderHeader(now);
+  renderChips(now);
+  const list = state.tasks.filter(t => filter === 'all' || t.roomId === filter);
+  if (frozen && now < frozen.until) {
+    const pos = new Map(frozen.ids.map((id, i) => [id, i]));
+    list.sort((a, b) => (pos.has(a.id) ? pos.get(a.id) : 1e9) - (pos.has(b.id) ? pos.get(b.id) : 1e9));
+  } else {
+    frozen = null;
+    list.sort(byUrgency(now));
+  }
+  grid.innerHTML = list.length ? list.map(t => tileHTML(t, now)).join('')
+    : `<div class="empty">No chores yet.<br>Hold the ⚙︎ button to add some.</div>`;
+}
+
+/* ---------- Tap = done, long-press = details ---------- */
+let press = null;
+function cancelPress() {
+  if (!press) return;
+  clearTimeout(press.timer);
+  press.tile.classList.remove('pressing');
+  press = null;
+}
+grid.addEventListener('pointerdown', e => {
+  const tile = e.target.closest('.tile');
+  if (!tile) return;
+  cancelPress();
+  const p = { id: tile.dataset.id, x: e.clientX, y: e.clientY, tile, long: false };
+  p.timer = setTimeout(() => { p.long = true; tile.classList.remove('pressing'); openTask(p.id); }, LONG_PRESS_MS);
+  press = p;
+  tile.classList.add('pressing');
+});
+grid.addEventListener('pointermove', e => {
+  if (press && (Math.abs(e.clientX - press.x) > 10 || Math.abs(e.clientY - press.y) > 10)) cancelPress();
+});
+grid.addEventListener('pointerup', () => {
+  if (!press) return;
+  const p = press; cancelPress();
+  if (p.long) return;
+  const t = task(p.id);
+  if (t && t.paused) openTask(p.id); else markDone(p.id);
+});
+grid.addEventListener('pointercancel', cancelPress);
+grid.addEventListener('contextmenu', e => e.preventDefault());
+
+function markDone(id, when) {
+  const t = task(id);
+  if (!t) return;
+  const before = { lastDone: t.lastDone, history: t.history.slice() };
+  const ts = when || Date.now();
+  t.history.push(ts);
+  t.history.sort((a, b) => a - b);
+  if (t.history.length > 30) t.history.shift();
+  t.lastDone = Math.max(t.lastDone, ts);
+  save();
+  frozen = { ids: [...grid.querySelectorAll('.tile')].map(el => el.dataset.id), until: Date.now() + 2500 };
+  render();
+  const el = grid.querySelector(`[data-id="${id}"]`);
+  if (el && !when) el.classList.add('just-done');
+  setTimeout(render, 2600);
+  toast('Done: ' + t.name, 'Undo', () => {
+    t.lastDone = before.lastDone; t.history = before.history;
+    save(); frozen = null; render();
+  });
+}
+
+/* ---------- Room chips ---------- */
+chips.addEventListener('click', e => {
+  const c = e.target.closest('.chip');
+  if (!c) return;
+  filter = c.dataset.room;
+  frozen = null;
+  render();
+  grid.scrollTop = 0;
+});
+
+/* ---------- In-page confirm (native confirm() is blocked in some viewers) ---------- */
+function ask(msg, yesLabel) {
+  return new Promise(resolve => {
+    const box = $('#confirm'), yes = $('#confirm-yes'), no = $('#confirm-no');
+    $('#confirm-msg').textContent = msg;
+    yes.textContent = yesLabel || 'OK';
+    box.classList.add('open');
+    const finish = v => { box.classList.remove('open'); yes.onclick = no.onclick = null; resolve(v); };
+    yes.onclick = () => finish(true);
+    no.onclick = () => finish(false);
+  });
+}
+
+/* ---------- Toast ---------- */
+let toastTimer;
+function toast(msg, actionLabel, fn) {
+  const el = $('#toast');
+  el.innerHTML = `<span>${esc(msg)}</span>` + (actionLabel ? `<button>${esc(actionLabel)}</button>` : '');
+  if (actionLabel) el.querySelector('button').onclick = () => { fn(); hideToast(); };
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideToast, actionLabel ? 7000 : 2500);
+}
+function hideToast() { $('#toast').classList.remove('show'); }
+
+/* ---------- Sheets (dialogs) ---------- */
+const backdrop = $('#backdrop'), sheet = $('#sheet');
+let sheetLocked = false;
+let ctx = {};
+function openSheet(html, locked) {
+  sheet.innerHTML = html;
+  sheetLocked = !!locked;
+  backdrop.classList.add('open');
+  sheet.scrollTop = 0;
+}
+function closeSheet() { backdrop.classList.remove('open'); sheet.innerHTML = ''; ctx = {}; }
+backdrop.addEventListener('click', e => { if (e.target === backdrop && !sheetLocked) closeSheet(); });
+sheet.addEventListener('click', e => {
+  const b = e.target.closest('[data-action]');
+  if (b && actions[b.dataset.action]) actions[b.dataset.action](b);
+});
+sheet.addEventListener('change', e => {
+  const el = e.target;
+  if (el.classList.contains('room-name')) {
+    const r = room(el.dataset.id);
+    if (r && el.value.trim()) { r.name = el.value.trim(); save(); render(); }
+  }
+  if (el.id === 'room-select') $('#new-room-field').classList.toggle('hidden', el.value !== '__new');
+  if (['night-on', 'night-from', 'night-to'].includes(el.id)) {
+    state.settings.nightDim = $('#night-on').checked;
+    state.settings.nightFrom = +$('#night-from').value;
+    state.settings.nightTo = +$('#night-to').value;
+    save(); applyNight();
+  }
+});
+const closeBtn = '<button class="icon-btn" data-action="close" aria-label="Close">✕</button>';
+
+/* Task details */
+function openTask(id) {
+  const t = task(id);
+  if (!t) return;
+  ctx = { id };
+  const now = Date.now();
+  const hist = t.history.slice(-6).reverse()
+    .map(ts => `<li>${fmtDate(ts)} <span class="muted">· ${ago(ts, now)}</span></li>`).join('')
+    || '<li class="muted">No record yet</li>';
+  openSheet(`
+    <div class="sheet-head"><div><h2>${esc(t.name)}</h2><div class="muted">${esc(roomName(t.roomId))} · ${everyText(t.every)}</div></div>${closeBtn}</div>
+    <div class="status-line"><span class="dot" style="--h:${t.paused ? 220 : hueFor(ratio(t, now))}"></span>${t.paused ? 'Paused' : dueText(t, now)}</div>
+    <div class="row">
+      <button class="btn primary" data-action="done">✓ Mark done now</button>
+      <button class="btn" data-action="show-date">Done on another day…</button>
+    </div>
+    <div class="row hidden" id="date-row">
+      <input type="date" id="done-date" max="${isoDate(now)}" value="${isoDate(now - DAY)}">
+      <button class="btn" data-action="done-date">Save</button>
+    </div>
+    <h3>Recently done</h3><ul class="history">${hist}</ul>
+    <div class="row split">
+      <button class="btn" data-action="edit">Edit</button>
+      <button class="btn" data-action="pause">${t.paused ? 'Resume' : 'Pause (e.g. for winter)'}</button>
+      <button class="btn danger" data-action="delete">Delete</button>
+    </div>`);
+}
+
+/* Add / edit a chore */
+function openEdit(id) {
+  const t = id ? task(id) : null;
+  ctx = { id: id || null };
+  const [n, unit] = t ? bestUnit(t.every) : [1, 7];
+  const defaultRoom = t ? t.roomId : (filter !== 'all' ? filter : (state.rooms[0] || {}).id);
+  const roomOpts = state.rooms.map(r => `<option value="${r.id}" ${r.id === defaultRoom ? 'selected' : ''}>${esc(r.name)}</option>`).join('')
+    + `<option value="__new" ${state.rooms.length ? '' : 'selected'}>New room…</option>`;
+  const unitOpts = [[1, 'days'], [7, 'weeks'], [30, 'months'], [365, 'years']]
+    .map(([v, l]) => `<option value="${v}" ${v === unit ? 'selected' : ''}>${l}</option>`).join('');
+  openSheet(`
+    <div class="sheet-head"><h2>${t ? 'Edit chore' : 'Add a chore'}</h2>${closeBtn}</div>
+    <label class="field">What needs doing?<input type="text" id="f-name" value="${t ? esc(t.name) : ''}" placeholder="e.g. Clean the ensuite"></label>
+    <label class="field">Room<select id="room-select">${roomOpts}</select></label>
+    <label class="field ${state.rooms.length ? 'hidden' : ''}" id="new-room-field">New room name<input type="text" id="f-room" placeholder="e.g. Ensuite"></label>
+    <label class="field">How often?<div class="row" style="margin-top:6px">Every <input type="number" id="f-n" min="1" value="${n}"> <select id="f-unit">${unitOpts}</select></div></label>
+    ${t ? '' : `<label class="field">When was it last done?<select id="f-start">
+      <option value="now">Just now</option>
+      <option value="half" selected>A while ago (halfway to due)</option>
+      <option value="due">Ages ago (due now)</option></select></label>`}
+    <div class="row" style="justify-content:flex-end; margin-top:20px">
+      <button class="btn" data-action="close">Cancel</button>
+      <button class="btn primary" data-action="save-task">${t ? 'Save' : 'Add chore'}</button>
+    </div>`);
+  if (!t) setTimeout(() => $('#f-name').focus(), 50);
+}
+
+/* Settings (hold the gear) */
+function openSettings() {
+  const s = state.settings;
+  const hours = sel => Array.from({ length: 24 }, (_, h) =>
+    `<option value="${h}" ${h === sel ? 'selected' : ''}>${String(h).padStart(2, '0')}:00</option>`).join('');
+  openSheet(`
+    <div class="sheet-head"><h2>Settings</h2>${closeBtn}</div>
+    <div class="menu">
+      <button class="menu-item" data-action="add-task">＋ Add a chore</button>
+      <button class="menu-item" data-action="library">Add chores from the starter list</button>
+      <button class="menu-item" data-action="rooms">Rooms</button>
+      <button class="menu-item" data-action="backup">Backup &amp; restore</button>
+    </div>
+    <h3>Night dimming</h3>
+    <label class="check-row"><input type="checkbox" id="night-on" ${s.nightDim ? 'checked' : ''}> Dim the screen at night</label>
+    <div class="row">From <select id="night-from">${hours(s.nightFrom)}</select> to <select id="night-to">${hours(s.nightTo)}</select></div>
+    <h3>Start over</h3>
+    <button class="btn danger" data-action="reset">Erase everything</button>
+    <p class="muted small" style="margin-top:16px">Tap a tile when a job is done. Press and hold a tile to see its history, edit, pause or delete it. Everything is saved on this iPad only.</p>`);
+}
+
+/* Starter library picker */
+const libKey = (roomN, name) => roomN.toLowerCase() + '|' + name.toLowerCase();
+function openLibrary(first) {
+  const have = new Set(state.tasks.map(t => libKey(roomName(t.roomId), t.name)));
+  let html = first
+    ? `<h2>Welcome to Homepad</h2><p class="muted">Untick anything that doesn't apply to your house. You can change intervals, add your own chores and rooms, or come back to this list later.</p>`
+    : `<div class="sheet-head"><h2>Starter chores</h2>${closeBtn}</div><p class="muted">Tick the chores to add. Ones you already have are greyed out.</p>`;
+  LIBRARY.forEach(([roomN, items], ri) => {
+    html += `<div class="lib-room"><button class="lib-room-head" data-action="lib-toggle" data-r="${ri}">${esc(roomN)}<span class="muted small">all / none</span></button><ul>`;
+    items.forEach(([name, every], ii) => {
+      const added = have.has(libKey(roomN, name));
+      html += `<li><label><input type="checkbox" data-r="${ri}" data-i="${ii}" ${added ? 'checked disabled' : first ? 'checked' : ''}>
+        <span class="grow">${esc(name)}</span><span class="muted small">${added ? 'added' : everyText(every)}</span></label></li>`;
+    });
+    html += '</ul></div>';
+  });
+  html += `<div class="sheet-foot">
+    ${first ? '<button class="btn" data-action="lib-empty">Start empty</button>' : '<button class="btn" data-action="close">Cancel</button>'}
+    <button class="btn primary" data-action="lib-add">Add ticked chores</button></div>`;
+  openSheet(html, first);
+}
+
+/* Rooms */
+function openRooms() {
+  const rows = state.rooms.map((r, i) => {
+    const n = state.tasks.filter(t => t.roomId === r.id).length;
+    return `<div class="room-row"><input type="text" class="room-name" data-id="${r.id}" value="${esc(r.name)}">
+      <span class="muted small" style="width:64px">${n} chore${n === 1 ? '' : 's'}</span>
+      <button class="btn" data-action="room-up" data-id="${r.id}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">↑</button>
+      <button class="btn danger" data-action="room-del" data-id="${r.id}">Delete</button></div>`;
+  }).join('');
+  openSheet(`
+    <div class="sheet-head"><h2>Rooms</h2>${closeBtn}</div>
+    <p class="muted">Rename a room by editing its name. ↑ moves it earlier in the room list.</p>
+    ${rows || '<p class="muted">No rooms yet.</p>'}
+    <h3>Add a room</h3>
+    <div class="room-row"><input type="text" id="new-room" placeholder="e.g. Downstairs toilet"><button class="btn primary" data-action="room-add">Add</button></div>`);
+}
+
+/* Backup */
+function openBackup() {
+  openSheet(`
+    <div class="sheet-head"><h2>Backup &amp; restore</h2>${closeBtn}</div>
+    <p class="muted">Your chores live only on this iPad. To keep a copy, tap Copy and paste it into a note somewhere safe.</p>
+    <textarea id="backup-out" readonly>${esc(JSON.stringify(state))}</textarea>
+    <div class="row"><button class="btn primary" data-action="copy-backup">Copy</button></div>
+    <h3>Restore</h3>
+    <textarea id="backup-in" placeholder="Paste a backup here"></textarea>
+    <div class="row"><button class="btn danger" data-action="restore">Replace everything with this backup</button></div>`);
+}
+
+/* ---------- Sheet actions ---------- */
+const actions = {
+  'close': closeSheet,
+  'done': () => { const id = ctx.id; closeSheet(); markDone(id); },
+  'show-date': () => $('#date-row').classList.remove('hidden'),
+  'done-date': () => {
+    const v = $('#done-date').value;
+    if (!v) return;
+    const [y, m, d] = v.split('-').map(Number);
+    const ts = Math.min(new Date(y, m - 1, d, 12).getTime(), Date.now());
+    const id = ctx.id; closeSheet(); markDone(id, ts);
+  },
+  'edit': () => openEdit(ctx.id),
+  'pause': () => {
+    const t = task(ctx.id);
+    t.paused = !t.paused; save(); closeSheet(); render();
+    toast(t.paused ? 'Paused: ' + t.name : 'Resumed: ' + t.name);
+  },
+  'delete': async () => {
+    const t = task(ctx.id);
+    if (!(await ask(`Delete "${t.name}"?`, 'Delete'))) return;
+    state.tasks = state.tasks.filter(x => x.id !== t.id);
+    save(); closeSheet(); render(); toast('Deleted: ' + t.name);
+  },
+  'save-task': () => {
+    const name = $('#f-name').value.trim();
+    const n = Math.max(1, Math.round(+$('#f-n').value || 1));
+    const every = n * +$('#f-unit').value;
+    let roomId = $('#room-select').value;
+    if (!name) { $('#f-name').focus(); return; }
+    if (roomId === '__new') {
+      const rn = $('#f-room').value.trim();
+      if (!rn) { $('#f-room').focus(); return; }
+      roomId = ensureRoom(rn).id;
+    }
+    const editing = !!ctx.id;
+    if (editing) {
+      Object.assign(task(ctx.id), { name, every, roomId });
+    } else {
+      const start = $('#f-start').value;
+      const now = Date.now();
+      addTask(roomId, name, every, start === 'now' ? now : start === 'due' ? now - every * DAY : now - every * DAY / 2);
+    }
+    save(); closeSheet(); render(); toast(editing ? 'Saved' : 'Added: ' + name);
+  },
+  'add-task': () => openEdit(null),
+  'library': () => openLibrary(false),
+  'rooms': openRooms,
+  'backup': openBackup,
+  'lib-toggle': b => {
+    const boxes = [...sheet.querySelectorAll(`input[data-r="${b.dataset.r}"]:not(:disabled)`)];
+    const anyOff = boxes.some(x => !x.checked);
+    boxes.forEach(x => { x.checked = anyOff; });
+  },
+  'lib-add': () => {
+    let count = 0;
+    sheet.querySelectorAll('input[type=checkbox][data-r]:checked:not(:disabled)').forEach(box => {
+      const [roomN, items] = LIBRARY[+box.dataset.r];
+      const [name, every] = items[+box.dataset.i];
+      addTask(ensureRoom(roomN).id, name, every, staggered(every));
+      count++;
+    });
+    save(); closeSheet(); render();
+    if (count) toast(`Added ${count} chore${count === 1 ? '' : 's'}`);
+  },
+  'lib-empty': () => { save(); closeSheet(); render(); },
+  'room-up': b => {
+    const i = state.rooms.findIndex(r => r.id === b.dataset.id);
+    if (i > 0) { [state.rooms[i - 1], state.rooms[i]] = [state.rooms[i], state.rooms[i - 1]]; save(); render(); openRooms(); }
+  },
+  'room-del': async b => {
+    const r = room(b.dataset.id);
+    const n = state.tasks.filter(t => t.roomId === r.id).length;
+    if (!(await ask(n ? `Delete "${r.name}" and its ${n} chore${n === 1 ? '' : 's'}?` : `Delete "${r.name}"?`, 'Delete'))) return;
+    state.tasks = state.tasks.filter(t => t.roomId !== r.id);
+    state.rooms = state.rooms.filter(x => x.id !== r.id);
+    save(); render(); openRooms();
+  },
+  'room-add': () => {
+    const v = $('#new-room').value.trim();
+    if (!v) return;
+    ensureRoom(v); save(); render(); openRooms();
+  },
+  'copy-backup': async () => {
+    const ta = $('#backup-out');
+    try { await navigator.clipboard.writeText(ta.value); }
+    catch (e) { ta.select(); document.execCommand('copy'); }
+    toast('Backup copied');
+  },
+  'restore': async () => {
+    let s;
+    try { s = JSON.parse($('#backup-in').value); } catch (e) { s = null; }
+    if (!s || s.version !== 1 || !Array.isArray(s.tasks) || !Array.isArray(s.rooms)) { toast("That doesn't look like a Homepad backup"); return; }
+    if (!(await ask('Replace all chores on this iPad with the backup?', 'Replace'))) return;
+    state = s; save(); closeSheet(); render(); toast('Backup restored');
+  },
+  'reset': async () => {
+    if (!(await ask('Erase every chore and room on this iPad? This cannot be undone.', 'Erase'))) return;
+    state = freshState(); save(); closeSheet(); render(); openLibrary(true);
+  },
+};
+
+/* ---------- Settings gear: must be held, so little hands don't wander in ---------- */
+const gear = $('#gear');
+let gearTimer = null;
+gear.addEventListener('pointerdown', () => {
+  gear.classList.add('holding');
+  gearTimer = setTimeout(() => { gearTimer = null; gear.classList.remove('holding'); openSettings(); }, GEAR_HOLD_MS);
+});
+const gearRelease = () => {
+  gear.classList.remove('holding');
+  if (gearTimer) { clearTimeout(gearTimer); gearTimer = null; toast('Press and hold ⚙︎ to open settings'); }
+};
+gear.addEventListener('pointerup', gearRelease);
+gear.addEventListener('pointerleave', () => { if (gearTimer) { clearTimeout(gearTimer); gearTimer = null; gear.classList.remove('holding'); } });
+gear.addEventListener('contextmenu', e => e.preventDefault());
+
+/* ---------- Night dimming ---------- */
+function applyNight() {
+  const s = state.settings, h = new Date().getHours();
+  const inWindow = s.nightFrom > s.nightTo ? (h >= s.nightFrom || h < s.nightTo) : (h >= s.nightFrom && h < s.nightTo);
+  $('#night').classList.toggle('on', !!s.nightDim && inWindow);
+}
+
+/* ---------- Clock ---------- */
+function tick() {
+  applyNight();
+  if (press || frozen) { renderHeader(Date.now()); return; }
+  render();
+}
+setInterval(tick, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+
+render();
+applyNight();
+if (firstRun) openLibrary(true);
+</script>
+</body>
+</html>

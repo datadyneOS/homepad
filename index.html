@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="HomePad">
 <!-- Bump this whenever you upload a new version, so the iPad knows to update itself. -->
-<meta name="app-version" content="2026-12-04.2">
+<meta name="app-version" content="2026-12-04.3">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>HomePad</title>
 <style>
@@ -459,11 +459,13 @@ function renderHeader(now) {
   const stages = active.map(t => stage(t, now));
   const over = stages.filter(x => x === 'overdue' || x === 'late').length;
   const soon = stages.filter(x => x === 'soon').length;
+  // Each part gets the dot colour of the tiles it counts: orange for due, red for portals to hell.
+  const dot = h => `<span class="dot" style="--h:${h}"></span>`;
   const parts = [];
-  if (soon) parts.push(soon + ' due');
-  if (over) parts.push('🔥 ' + over + (over === 1 ? ' little portal to hell' : ' little portals to hell'));
+  if (soon) parts.push(dot(30) + soon + ' due');
+  if (over) parts.push(dot(0) + over + (over === 1 ? ' little portal to hell' : ' little portals to hell') + ' 🔥');
   $('#summary').innerHTML = active.length === 0 ? '' :
-    `<span class="dot" style="--h:${over ? 0 : soon ? 30 : 140}"></span>` + (parts.length ? parts.join(' · ') : 'All caught up');
+    (parts.length ? parts.join('<span class="muted">·</span>') : dot(140) + 'All caught up');
   $('#summary').classList.toggle('hidden', active.length === 0);
 }
 function renderChips(now) {

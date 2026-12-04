@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="HomePad">
 <!-- Bump this whenever you upload a new version, so the iPad knows to update itself. -->
-<meta name="app-version" content="2026-12-04.3">
+<meta name="app-version" content="2026-12-04.4">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>HomePad</title>
 <style>
@@ -639,6 +639,11 @@ sheet.addEventListener('change', e => {
     const r = room(el.dataset.id);
     if (r && el.value.trim()) { r.name = el.value.trim(); save(); render(); }
   }
+  if (el.id === 'file-in' && el.files && el.files[0]) {
+    const mode = ctx.fileMode;
+    el.files[0].text().then(text => handleBackupText(text, mode)).catch(() => toast("Couldn't read that file"));
+    return;
+  }
   if (el.id === 'room-select') $('#new-room-field').classList.toggle('hidden', el.value !== '__new');
   if (['night-on', 'night-from', 'night-to'].includes(el.id)) {
     state.settings.nightDim = $('#night-on').checked;
@@ -744,7 +749,7 @@ function openSettings() {
       <button class="menu-item" data-action="add-task">＋ Add a chore</button>
       <button class="menu-item" data-action="library">Add chores from the starter list</button>
       <button class="menu-item" data-action="rooms">Rooms</button>
-      <button class="menu-item" data-action="backup">Backup &amp; restore</button>
+      <button class="menu-item" data-action="backup">Backup, import &amp; restore</button>
       <button class="menu-item" data-action="update">Check for update</button>
     </div>
     <h3>Night dimming</h3>
@@ -810,12 +815,79 @@ function openIconPicker(roomId) {
 function openBackup() {
   openSheet(`
     <div class="sheet-head"><h2>Backup &amp; restore</h2>${closeBtn}</div>
-    <p class="muted">Your chores live only on this iPad. To keep a copy, tap Copy and paste it into a note somewhere safe.</p>
-    <textarea id="backup-out" readonly>${esc(JSON.stringify(state))}</textarea>
-    <div class="row"><button class="btn primary" data-action="copy-backup">Copy</button></div>
+    <h3>Back up</h3>
+    <p class="muted">Saves all your chores, rooms and history to a file. AirDrop it to your phone, Save to Files, or email it.</p>
+    <div class="row"><button class="btn primary" data-action="share-backup">Share backup…</button>
+      <button class="btn" data-action="copy-backup">Copy as text</button></div>
+    <h3>Add chores from a file</h3>
+    <p class="muted">Adds any chores and rooms you don't already have. Everything on this iPad stays as it is, history included.</p>
+    <div class="row"><button class="btn" data-action="pick-file" data-mode="import">Import chores from file…</button></div>
     <h3>Restore</h3>
-    <textarea id="backup-in" placeholder="Paste a backup here"></textarea>
-    <div class="row"><button class="btn danger" data-action="restore">Replace everything with this backup</button></div>`);
+    <p class="muted">Replaces everything on this iPad with a backup.</p>
+    <div class="row"><button class="btn danger" data-action="pick-file" data-mode="restore">Restore from file…</button></div>
+    <details style="margin-top:18px"><summary class="muted">Or paste text instead</summary>
+      <textarea id="paste-in" placeholder="Paste a HomePad backup here" style="margin-top:10px"></textarea>
+      <div class="row"><button class="btn" data-action="paste-import">Import chores</button>
+        <button class="btn danger" data-action="paste-restore">Replace everything</button></div>
+    </details>
+    <input type="file" id="file-in" class="hidden">`);
+}
+
+/* ---------- Backup files ---------- */
+const backupText = () => JSON.stringify(state, null, 2);
+// Parses a backup; returns a normalized state or null if it isn't one.
+function parseBackup(text) {
+  let s;
+  try { s = JSON.parse(text); } catch (e) { return null; }
+  if (!s || s.version !== 1 || !Array.isArray(s.tasks) || !Array.isArray(s.rooms)) return null;
+  s.tasks = s.tasks.filter(t => t && typeof t.name === 'string' && t.name.trim() && +t.every > 0);
+  if (!s.settings) s.settings = freshState().settings;
+  return normalize(s);
+}
+async function shareBackup() {
+  // Saved as .txt: every share target (AirDrop, Files, Mail) accepts plain text files.
+  const name = `HomePad backup ${isoDate(Date.now())}.txt`;
+  const text = backupText();
+  try {
+    const file = new File([text], name, { type: 'text/plain' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: 'HomePad backup' });
+      return;
+    }
+  } catch (e) {
+    if (e && e.name === 'AbortError') return;   // closed the share menu
+  }
+  // Fallback: a plain download.
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  toast('Backup saved');
+}
+// Adds chores that aren't already here (same room name + chore name). Existing chores are untouched.
+function importChores(incoming) {
+  let added = 0, skipped = 0;
+  incoming.tasks.forEach(t => {
+    const src = incoming.rooms.find(r => r.id === t.roomId) || { name: 'Other' };
+    let r = state.rooms.find(x => x.name.toLowerCase() === src.name.toLowerCase());
+    if (!r) { r = { id: uid(), name: src.name, icon: typeof src.icon === 'string' ? src.icon : guessIcon(src.name) }; state.rooms.push(r); }
+    if (state.tasks.some(x => x.roomId === r.id && x.name.toLowerCase() === t.name.toLowerCase())) { skipped++; return; }
+    state.tasks.push({ id: uid(), roomId: r.id, name: t.name.trim(), every: Math.round(+t.every), base: t.base,
+      lastDone: t.lastDone, history: (t.history || []).slice(), paused: !!t.paused });
+    added++;
+  });
+  save(); closeSheet(); render();
+  toast(`Added ${added} chore${added === 1 ? '' : 's'}` + (skipped ? ` · ${skipped} already here` : ''));
+}
+async function restoreFrom(incoming) {
+  if (!(await ask('Replace all chores on this iPad with the backup?', 'Replace'))) return;
+  state = incoming; save(); closeSheet(); render(); toast('Backup restored');
+}
+function handleBackupText(text, mode) {
+  const incoming = parseBackup(text);
+  if (!incoming) { toast("That doesn't look like a HomePad backup"); return; }
+  if (mode === 'import') importChores(incoming); else restoreFrom(incoming);
 }
 
 /* ---------- Sheet actions ---------- */
@@ -929,19 +1001,19 @@ const actions = {
     if (!v) return;
     ensureRoom(v); save(); render(); openRooms();
   },
+  'share-backup': shareBackup,
   'copy-backup': async () => {
-    const ta = $('#backup-out');
-    try { await navigator.clipboard.writeText(ta.value); }
-    catch (e) { ta.select(); document.execCommand('copy'); }
-    toast('Backup copied');
+    const text = backupText();
+    try { await navigator.clipboard.writeText(text); toast('Backup copied'); }
+    catch (e) {
+      const ta = $('#paste-in'); ta.closest('details').open = true;
+      ta.value = text; ta.select();
+      toast(document.execCommand('copy') ? 'Backup copied' : 'Select the text and copy it');
+    }
   },
-  'restore': async () => {
-    let s;
-    try { s = JSON.parse($('#backup-in').value); } catch (e) { s = null; }
-    if (!s || s.version !== 1 || !Array.isArray(s.tasks) || !Array.isArray(s.rooms)) { toast("That doesn't look like a HomePad backup"); return; }
-    if (!(await ask('Replace all chores on this iPad with the backup?', 'Replace'))) return;
-    state = normalize(s); save(); closeSheet(); render(); toast('Backup restored');
-  },
+  'pick-file': b => { ctx.fileMode = b.dataset.mode; const f = $('#file-in'); f.value = ''; f.click(); },
+  'paste-import': () => handleBackupText($('#paste-in').value, 'import'),
+  'paste-restore': () => handleBackupText($('#paste-in').value, 'restore'),
   'reset': async () => {
     if (!(await ask('Erase every chore and room on this iPad? This cannot be undone.', 'Erase'))) return;
     state = freshState(); save(); closeSheet(); render(); openLibrary(true);

@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="HomePad">
 <!-- Bump this whenever you upload a new version, so the iPad knows to update itself. -->
-<meta name="app-version" content="2026-12-04.1">
+<meta name="app-version" content="2026-12-04.2">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>HomePad</title>
 <style>
@@ -43,7 +43,6 @@ header { display: flex; align-items: center; gap: 16px; padding: 18px 24px 8px; 
 .clock { font-size: 30px; font-variant-numeric: tabular-nums; font-weight: 600; letter-spacing: -0.02em; }
 .icon-btn { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--card);
   font-size: 20px; display: grid; place-items: center; padding: 0; flex: none; }
-#gear.holding { transform: scale(0.9); transition: transform 0.7s ease; }
 
 /* ===================== Room chips ===================== */
 nav { display: flex; gap: 8px; padding: 6px 24px 12px; overflow-x: auto; scrollbar-width: none; flex: none; }
@@ -173,7 +172,7 @@ input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); f
   <div class="spacer"></div>
   <div class="summary" id="summary"></div>
   <div class="clock" id="clock"></div>
-  <button class="icon-btn" id="gear" aria-label="Settings (hold)">⚙︎</button>
+  <button class="icon-btn" id="gear" aria-label="Settings">⚙︎</button>
 </header>
 <nav id="chips"></nav>
 <main id="grid"></main>
@@ -192,13 +191,12 @@ input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); f
    Every chore has an interval ("every N days") and a "last done" time.
    Its colour runs green → orange → red as it approaches due.
    Tap a tile = done (with Undo). Long-press = details / edit.
-   Hold the ⚙︎ button = settings. All data lives in localStorage.
+   Tap the ⚙︎ button = settings. All data lives in localStorage.
    ================================================================= */
 
 const DAY = 86400000;
 const STORE_KEY = 'homepad.v1';
 const LONG_PRESS_MS = 550;
-const GEAR_HOLD_MS = 700;
 
 /* ---------- Starter chore library: [room, [[chore, every N days], ...]] ---------- */
 const BATHROOM = [
@@ -463,7 +461,7 @@ function renderHeader(now) {
   const soon = stages.filter(x => x === 'soon').length;
   const parts = [];
   if (soon) parts.push(soon + ' due');
-  if (over) parts.push(over + (over === 1 ? ' little portal to hell' : ' little portals to hell'));
+  if (over) parts.push('🔥 ' + over + (over === 1 ? ' little portal to hell' : ' little portals to hell'));
   $('#summary').innerHTML = active.length === 0 ? '' :
     `<span class="dot" style="--h:${over ? 0 : soon ? 30 : 140}"></span>` + (parts.length ? parts.join(' · ') : 'All caught up');
   $('#summary').classList.toggle('hidden', active.length === 0);
@@ -510,7 +508,7 @@ function render() {
     frozen = null;
     list.sort(byUrgency(now));
   }
-  if (!list.length) { grid.innerHTML = `<div class="empty">No chores yet.<br>Hold the ⚙︎ button to add some.</div>`; return; }
+  if (!list.length) { grid.innerHTML = `<div class="empty">No chores yet.<br>Tap the ⚙︎ button to add some.</div>`; return; }
   const cols = { l: colsFor(200, 14), m: colsFor(165, 12), s: colsFor(140, 10) };
   const bigCount = 2 * cols.l, midCount = 2 * cols.m;   // 2 large rows, then 2 medium rows
   const sizeOf = (t, i) => (frozen && frozen.sizes && frozen.sizes.get(t.id)) || (i < bigCount ? 'l' : i < bigCount + midCount ? 'm' : 's');
@@ -733,7 +731,7 @@ function openCopy(id) {
     : `<p class="muted">There are no other rooms yet. Add some under ⚙︎ → Rooms first.</p>`}`);
 }
 
-/* Settings (hold the gear) */
+/* Settings (the gear) */
 function openSettings() {
   const s = state.settings;
   const hours = sel => Array.from({ length: 24 }, (_, h) =>
@@ -948,20 +946,8 @@ const actions = {
   },
 };
 
-/* ---------- Settings gear: must be held, so little hands don't wander in ---------- */
-const gear = $('#gear');
-let gearTimer = null;
-gear.addEventListener('pointerdown', () => {
-  gear.classList.add('holding');
-  gearTimer = setTimeout(() => { gearTimer = null; gear.classList.remove('holding'); openSettings(); }, GEAR_HOLD_MS);
-});
-const gearRelease = () => {
-  gear.classList.remove('holding');
-  if (gearTimer) { clearTimeout(gearTimer); gearTimer = null; toast('Press and hold ⚙︎ to open settings'); }
-};
-gear.addEventListener('pointerup', gearRelease);
-gear.addEventListener('pointerleave', () => { if (gearTimer) { clearTimeout(gearTimer); gearTimer = null; gear.classList.remove('holding'); } });
-gear.addEventListener('contextmenu', e => e.preventDefault());
+/* ---------- Settings gear ---------- */
+$('#gear').addEventListener('click', openSettings);
 
 /* ---------- Night dimming ---------- */
 function applyNight() {

@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="HomePad">
 <!-- Bump this whenever you upload a new version, so the iPad knows to update itself. -->
-<meta name="app-version" content="2026-12-03.7">
+<meta name="app-version" content="2026-12-04.1">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>HomePad</title>
 <style>
@@ -373,19 +373,21 @@ const staggered = every => Date.now() - Math.random() * 0.85 * every * DAY;
 
 /* ---------- Urgency & text helpers ---------- */
 const ratio = (t, now) => (now - t.lastDone) / (t.every * DAY);
-// Colour stages, by calendar days until due:
-//   ok (green)      – plenty of time left
-//   soon (orange)   – the last quarter of the cycle (at least the day before), up to and including the due day
-//   overdue (red)   – past the due day; 'late' is a deeper red once it's half a cycle (min. 2 days) overdue
+// Colour stages, by calendar days until due. Each chore has a "window" either side of its due day,
+// about a seventh of its cycle (weekly = 1 day either side), capped at 4 weeks:
+//   ok (green)      – before the window
+//   soon (orange)   – in the window: the time to do it, including a little overdue
+//   overdue (red)   – past the window (a "portal to hell"); 'late' is a deeper red once it's well past
 const STAGE_HUE = { ok: 140, soon: 30, overdue: 0, late: 0, paused: 220 };
 const STAGE_RANK = { paused: -1, ok: 0, soon: 1, overdue: 2, late: 3 };
 const daysUntilDue = (t, now) => Math.round((startOfDay(t.lastDone + t.every * DAY) - startOfDay(now)) / DAY);
+const windowDays = every => Math.min(28, Math.round(every / 7));
 function stage(t, now) {
   if (t.paused) return 'paused';
-  const d = daysUntilDue(t, now);
-  if (d < 0) return -d >= Math.max(2, Math.ceil(t.every / 2)) ? 'late' : 'overdue';
-  if (d <= Math.max(1, Math.ceil(t.every / 4))) return 'soon';
-  return 'ok';
+  const d = daysUntilDue(t, now), w = windowDays(t.every);
+  if (d > w) return 'ok';
+  if (d >= -w) return 'soon';
+  return -d >= Math.max(w + 2, Math.ceil(t.every / 2)) ? 'late' : 'overdue';
 }
 function span(d) {
   if (d < 14) return d + (d === 1 ? ' day' : ' days');
@@ -460,8 +462,8 @@ function renderHeader(now) {
   const over = stages.filter(x => x === 'overdue' || x === 'late').length;
   const soon = stages.filter(x => x === 'soon').length;
   const parts = [];
-  if (over) parts.push(over + ' overdue');
-  if (soon) parts.push(soon + ' coming up');
+  if (soon) parts.push(soon + ' due');
+  if (over) parts.push(over + (over === 1 ? ' little portal to hell' : ' little portals to hell'));
   $('#summary').innerHTML = active.length === 0 ? '' :
     `<span class="dot" style="--h:${over ? 0 : soon ? 30 : 140}"></span>` + (parts.length ? parts.join(' · ') : 'All caught up');
   $('#summary').classList.toggle('hidden', active.length === 0);

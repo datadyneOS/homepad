@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="HomePad">
 <!-- Bump this whenever you upload a new version, so the iPad knows to update itself. -->
-<meta name="app-version" content="2026-12-05.2">
+<meta name="app-version" content="2026-12-05.3">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>HomePad</title>
 <style>
@@ -99,9 +99,11 @@ main { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 4p
 .tiles.m .tile-room { font-size: 11px; }
 .tiles.m .tile-name { font-size: 16px; }
 .tiles.m .tile-foot { font-size: 13px; }
-.tiles.s .tile { min-height: 74px; padding: 10px 12px 14px; border-radius: 14px; gap: 2px; }
+.tiles.s .tile { min-height: 88px; padding: 9px 12px 14px; border-radius: 14px; gap: 2px; }
+.tiles.s .tile-room { font-size: 11px; letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tiles.s .tile-room .ico { margin-right: 4px; }
+body.selecting .tile-room { padding-right: 28px; }
 .tiles.s .tile-name { font-size: 15px; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.tiles.s .tile-name .ico { margin-right: 5px; }
 .tiles.s .tile-foot { font-size: 12px; }
 .tiles.s .bar { height: 5px; }
 .tiles.s .tile.just-done::after, .tiles.m .tile.just-done::after { font-size: 36px; }
@@ -536,11 +538,11 @@ function tileHTML(t, now, size) {
   if (selecting && selected.has(t.id)) cls.push('selected');
   const showRoom = filter === 'all';
   const due = t.paused ? 'Paused' : dueText(t, now);
-  const compact = size === 's';   // compact: room icon beside the name, no room label or "how often"
+  const compact = size === 's';   // compact: smaller text, no "how often"
   return `<div class="${cls.join(' ')}" data-id="${t.id}" style="--h:${h}" role="button">
-    ${showRoom && !compact ? `<div class="tile-room">${roomIcon(room(t.roomId))}${esc(roomName(t.roomId))}</div>` : ''}
+    ${showRoom ? `<div class="tile-room">${roomIcon(room(t.roomId))}${esc(roomName(t.roomId))}</div>` : ''}
     ${selecting && !t.paused ? '<span class="sel-mark">✓</span>' : ''}
-    <div class="tile-name">${showRoom && compact ? roomIcon(room(t.roomId)) : ''}${esc(t.name)}</div>
+    <div class="tile-name">${esc(t.name)}</div>
     <div class="tile-foot"><span class="tile-due">${due}</span>${compact ? '' : `<span>${everyShort(t.every)}</span>`}</div>
     <div class="bar"><i style="width:${t.paused ? 0 : Math.min(100, Math.round(r * 100))}%"></i></div>
   </div>`;

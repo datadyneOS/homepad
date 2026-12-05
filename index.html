@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="HomePad">
 <!-- Bump this whenever you upload a new version, so the iPad knows to update itself. -->
-<meta name="app-version" content="2026-12-04.4">
+<meta name="app-version" content="2026-12-05.2">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>HomePad</title>
 <style>
@@ -43,6 +43,25 @@ header { display: flex; align-items: center; gap: 16px; padding: 18px 24px 8px; 
 .clock { font-size: 30px; font-variant-numeric: tabular-nums; font-weight: 600; letter-spacing: -0.02em; }
 .icon-btn { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--card);
   font-size: 20px; display: grid; place-items: center; padding: 0; flex: none; }
+
+.pill-btn { height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); font-weight: 600; font-size: 15px; }
+body.selecting .pill-btn { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+
+/* ===================== Select & push back ===================== */
+#selbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 25;
+  width: min(980px, calc(100vw - 32px)); background: var(--card); border: 1px solid var(--line); border-radius: 20px;
+  box-shadow: 0 12px 40px rgba(0,0,0,0.22); padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
+.sel-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sel-row .spacer { flex: 1; }
+#push-n { width: 80px; }
+body.selecting main { padding-bottom: 170px; }
+body.selecting { --toast-lift: 150px; }
+.sel-mark { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; border-radius: 50%; border: 2px solid hsl(var(--h) 30% 55%);
+  background: rgba(255,255,255,0.7); display: grid; place-items: center; font-size: 15px; font-weight: 800; color: transparent; }
+.tile.selected { outline: 3px solid var(--accent); outline-offset: -3px; }
+.tile.selected .sel-mark { background: var(--accent); border-color: var(--accent); color: #fff; }
+.tiles.s .sel-mark { width: 22px; height: 22px; top: 6px; right: 6px; font-size: 13px; }
+.pushed { font-size: 13px; font-weight: 500; color: var(--muted); }
 
 /* ===================== Room chips ===================== */
 nav { display: flex; gap: 8px; padding: 6px 24px 12px; overflow-x: auto; scrollbar-width: none; flex: none; }
@@ -100,7 +119,7 @@ main { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 4p
 .empty { text-align: center; padding: 80px 20px; color: var(--muted); font-size: 18px; }
 
 /* ===================== Toast ===================== */
-#toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translate(-50%, 140%);
+#toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom) + var(--toast-lift, 0px)); transform: translate(-50%, 140%);
   background: #23262b; color: #fff; border-radius: 999px; padding: 10px 10px 10px 20px; display: flex; align-items: center; gap: 14px;
   font-size: 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.25); transition: transform 0.25s ease; z-index: 30; max-width: 90vw; }
 #toast.show { transform: translate(-50%, 0); }
@@ -172,11 +191,32 @@ input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); f
   <div class="spacer"></div>
   <div class="summary" id="summary"></div>
   <div class="clock" id="clock"></div>
+  <button class="pill-btn" id="select-btn">Select</button>
   <button class="icon-btn" id="gear" aria-label="Settings">⚙︎</button>
 </header>
 <nav id="chips"></nav>
 <main id="grid"></main>
 <div id="toast"></div>
+<div id="selbar" class="hidden">
+  <div class="sel-row">
+    <strong id="sel-count">Tap chores to select them</strong>
+    <button class="btn small-btn" data-sel="due">Select all orange &amp; red</button>
+    <button class="btn small-btn" data-sel="clear">Clear</button>
+    <span class="spacer"></span>
+    <button class="btn small-btn" data-sel="exit">Cancel</button>
+  </div>
+  <div class="sel-row">
+    <span class="muted">Push back by</span>
+    <button class="btn" data-push="1">1 day</button>
+    <button class="btn" data-push="2">2 days</button>
+    <button class="btn" data-push="3">3 days</button>
+    <button class="btn" data-push="5">5 days</button>
+    <button class="btn" data-push="7">1 week</button>
+    <span class="muted">or</span>
+    <input type="number" id="push-n" min="1" max="365" placeholder="days" aria-label="Number of days">
+    <button class="btn" data-push="custom">Push</button>
+  </div>
+</div>
 <div id="backdrop"><div id="sheet"></div></div>
 <div id="confirm"><div class="confirm-box"><p id="confirm-msg"></p>
   <div class="row" style="justify-content:flex-end"><button class="btn" id="confirm-no">Cancel</button><button class="btn danger" id="confirm-yes">OK</button></div>
@@ -340,6 +380,7 @@ function normalize(s) {
   s.tasks.forEach(t => {
     if (!Array.isArray(t.history)) t.history = [];
     // Chores saved before `base` existed: assume they were due when first recorded.
+    if (typeof t.push !== 'number') t.push = 0;
     if (typeof t.base !== 'number') t.base = t.history.length ? Math.min(...t.history) - t.every * DAY : t.lastDone;
     recompute(t);
   });
@@ -370,7 +411,9 @@ function addTask(roomId, name, every, startAt) {
 const staggered = every => Date.now() - Math.random() * 0.85 * every * DAY;
 
 /* ---------- Urgency & text helpers ---------- */
-const ratio = (t, now) => (now - t.lastDone) / (t.every * DAY);
+// `push` = extra days a chore has been pushed back since it was last done (cleared when it's done).
+function dueAt(t) { return t.lastDone + (t.every + (t.push || 0)) * DAY; }
+const ratio = (t, now) => (now - t.lastDone) / ((t.every + (t.push || 0)) * DAY);
 // Colour stages, by calendar days until due. Each chore has a "window" either side of its due day,
 // about a seventh of its cycle (weekly = 1 day either side), capped at 4 weeks:
 //   ok (green)      – before the window
@@ -378,7 +421,7 @@ const ratio = (t, now) => (now - t.lastDone) / (t.every * DAY);
 //   overdue (red)   – past the window (a "portal to hell"); 'late' is a deeper red once it's well past
 const STAGE_HUE = { ok: 140, soon: 30, overdue: 0, late: 0, paused: 220 };
 const STAGE_RANK = { paused: -1, ok: 0, soon: 1, overdue: 2, late: 3 };
-const daysUntilDue = (t, now) => Math.round((startOfDay(t.lastDone + t.every * DAY) - startOfDay(now)) / DAY);
+const daysUntilDue = (t, now) => Math.round((startOfDay(dueAt(t)) - startOfDay(now)) / DAY);
 const windowDays = every => Math.min(28, Math.round(every / 7));
 function stage(t, now) {
   if (t.paused) return 'paused';
@@ -446,10 +489,12 @@ const grid = $('#grid'), chips = $('#chips');
 let filter = 'all';
 let frozen = null;   // keeps tile order still for a moment after a tap, so the grid doesn't jump
 
-// Order: soonest due first (most overdue at the very top). Colour still comes from how far through its cycle a chore is.
-const dueAt = t => t.lastDone + t.every * DAY;
+// Order: grouped by colour (red, then orange, then green, then paused); within each group, soonest due first
+// (so the most overdue red chore is at the very top).
+const COLOUR_GROUP = { late: 3, overdue: 3, soon: 2, ok: 1, paused: 0 };
 function byUrgency(now) {
-  return (a, b) => (a.paused - b.paused) || (dueAt(a) - dueAt(b)) || a.name.localeCompare(b.name);
+  return (a, b) => (COLOUR_GROUP[stage(b, now)] - COLOUR_GROUP[stage(a, now)])
+    || (dueAt(a) - dueAt(b)) || a.name.localeCompare(b.name);
 }
 function renderHeader(now) {
   const d = new Date(now);
@@ -488,11 +533,13 @@ function tileHTML(t, now, size) {
   const st = stage(t, now);
   const h = STAGE_HUE[st];
   const cls = ['tile', { paused: 'paused', late: 'late', overdue: 'due', soon: 'soon', ok: 'ok' }[st]];
+  if (selecting && selected.has(t.id)) cls.push('selected');
   const showRoom = filter === 'all';
   const due = t.paused ? 'Paused' : dueText(t, now);
   const compact = size === 's';   // compact: room icon beside the name, no room label or "how often"
   return `<div class="${cls.join(' ')}" data-id="${t.id}" style="--h:${h}" role="button">
     ${showRoom && !compact ? `<div class="tile-room">${roomIcon(room(t.roomId))}${esc(roomName(t.roomId))}</div>` : ''}
+    ${selecting && !t.paused ? '<span class="sel-mark">✓</span>' : ''}
     <div class="tile-name">${showRoom && compact ? roomIcon(room(t.roomId)) : ''}${esc(t.name)}</div>
     <div class="tile-foot"><span class="tile-due">${due}</span>${compact ? '' : `<span>${everyShort(t.every)}</span>`}</div>
     <div class="bar"><i style="width:${t.paused ? 0 : Math.min(100, Math.round(r * 100))}%"></i></div>
@@ -540,7 +587,7 @@ grid.addEventListener('pointerdown', e => {
   if (!tile) return;
   cancelPress();
   const p = { id: tile.dataset.id, x: e.clientX, y: e.clientY, tile, long: false };
-  p.timer = setTimeout(() => { p.long = true; tile.classList.remove('pressing'); openTask(p.id); }, LONG_PRESS_MS);
+  if (!selecting) p.timer = setTimeout(() => { p.long = true; tile.classList.remove('pressing'); openTask(p.id); }, LONG_PRESS_MS);
   press = p;
   tile.classList.add('pressing');
 });
@@ -552,6 +599,7 @@ grid.addEventListener('pointerup', () => {
   const p = press; cancelPress();
   if (p.long) return;
   const t = task(p.id);
+  if (selecting) { toggleSelected(p.id); return; }
   if (t && t.paused) openTask(p.id); else markDone(p.id);
 });
 grid.addEventListener('pointercancel', cancelPress);
@@ -560,13 +608,14 @@ grid.addEventListener('contextmenu', e => e.preventDefault());
 function markDone(id, when) {
   const t = task(id);
   if (!t) return;
-  const before = { lastDone: t.lastDone, history: t.history.slice() };
+  const before = { lastDone: t.lastDone, history: t.history.slice(), push: t.push || 0 };
   const ts = when || Date.now();
   t.history.push(ts);
   t.history.sort((a, b) => a - b);
   if (t.history.length > 30) t.history.shift();
   // A real record always beats the estimate a chore was created with, even if it's older.
   recompute(t);
+  t.push = 0;
   save();
   const tilesNow = [...grid.querySelectorAll('.tile')];
   frozen = { ids: tilesNow.map(el => el.dataset.id),
@@ -577,10 +626,74 @@ function markDone(id, when) {
   if (el && !when) el.classList.add('just-done');
   setTimeout(function resort() { if (press) { setTimeout(resort, 500); return; } render(); }, 2600);
   toast('Done: ' + t.name, 'Undo', () => {
-    t.history = before.history; recompute(t);
+    t.history = before.history; t.push = before.push; recompute(t);
     save(); frozen = null; render();
   });
 }
+
+/* ---------- Select several chores and push them back ---------- */
+let selecting = false;
+const selected = new Set();
+function setSelecting(on) {
+  selecting = on;
+  selected.clear();
+  document.body.classList.toggle('selecting', on);
+  $('#selbar').classList.toggle('hidden', !on);
+  $('#select-btn').textContent = on ? 'Done' : 'Select';
+  frozen = null;
+  updateSelCount();
+  render();
+}
+function toggleSelected(id) {
+  const t = task(id);
+  if (!t) return;
+  if (t.paused) { toast('Paused chores can’t be pushed back'); return; }
+  if (selected.has(id)) selected.delete(id); else selected.add(id);
+  const el = grid.querySelector(`[data-id="${id}"]`);
+  if (el) el.classList.toggle('selected', selected.has(id));
+  updateSelCount();
+}
+function updateSelCount() {
+  const n = selected.size;
+  $('#sel-count').textContent = n ? `${n} selected` : 'Tap chores to select them';
+}
+// Moves each chore's due date later by `days`. Overdue chores are pushed from today, not from their old due date.
+function pushBack(ids, days) {
+  const now = Date.now();
+  const list = ids.map(task).filter(t => t && !t.paused);
+  if (!list.length) return;
+  const before = list.map(t => [t, t.push || 0]);
+  list.forEach(t => {
+    const from = Math.max(startOfDay(dueAt(t)), startOfDay(now));
+    t.push = (t.push || 0) + Math.round((from + days * DAY - startOfDay(dueAt(t))) / DAY);
+  });
+  save();
+  if (selecting) setSelecting(false); else render();
+  const n = list.length;
+  toast(`Pushed back ${n === 1 ? list[0].name : n + ' chores'} by ${span(days)}`, 'Undo', () => {
+    before.forEach(([t, p]) => { t.push = p; });
+    save(); render();
+  });
+}
+$('#select-btn').addEventListener('click', () => setSelecting(!selecting));
+$('#selbar').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const now = Date.now();
+  if (b.dataset.sel === 'exit') return setSelecting(false);
+  if (b.dataset.sel === 'clear') { selected.clear(); updateSelCount(); return render(); }
+  if (b.dataset.sel === 'due') {
+    state.tasks.filter(t => !t.paused && (filter === 'all' || t.roomId === filter) && stage(t, now) !== 'ok')
+      .forEach(t => selected.add(t.id));
+    updateSelCount(); return render();
+  }
+  if (b.dataset.push) {
+    if (!selected.size) { toast('Tap the chores you want to push back first'); return; }
+    const days = b.dataset.push === 'custom' ? Math.round(+$('#push-n').value) : +b.dataset.push;
+    if (!(days >= 1 && days <= 365)) { $('#push-n').focus(); toast('Enter a number of days'); return; }
+    pushBack([...selected], days);
+  }
+});
 
 /* ---------- Room chips ---------- */
 chips.addEventListener('click', e => {
@@ -666,7 +779,8 @@ function openTask(id) {
     || '<li class="muted">No record yet</li>';
   openSheet(`
     <div class="sheet-head"><div><h2>${esc(t.name)}</h2><div class="muted">${roomIcon(room(t.roomId))}${esc(roomName(t.roomId))} · ${everyText(t.every)}</div></div>${closeBtn}</div>
-    <div class="status-line"><span class="dot" style="--h:${STAGE_HUE[stage(t, now)]}"></span>${t.paused ? 'Paused' : dueText(t, now)}</div>
+    <div class="status-line"><span class="dot" style="--h:${STAGE_HUE[stage(t, now)]}"></span>${t.paused ? 'Paused' : dueText(t, now)}
+      ${!t.paused && t.push ? `<span class="pushed">· pushed back ${span(t.push)}</span>` : ''}</div>
     <div class="row">
       <button class="btn primary" data-action="done">✓ Mark done now</button>
       <button class="btn" data-action="show-date">Done on another day…</button>
@@ -675,6 +789,11 @@ function openTask(id) {
       <input type="date" id="done-date" max="${isoDate(now)}" value="${isoDate(now - DAY)}">
       <button class="btn" data-action="done-date">Save</button>
     </div>
+    ${t.paused ? '' : `<div class="row"><span class="muted">Push back by</span>
+      <button class="btn small-btn" data-action="push-one" data-days="1">1 day</button>
+      <button class="btn small-btn" data-action="push-one" data-days="3">3 days</button>
+      <button class="btn small-btn" data-action="push-one" data-days="7">1 week</button>
+      ${t.push ? '<button class="btn small-btn" data-action="push-reset">Undo push-back</button>' : ''}</div>`}
     <h3>Recently done</h3><p class="muted small">Tapped by mistake? Remove the record and the chore goes back to how it was.</p><ul class="history">${hist}</ul>
     <div class="row split">
       <button class="btn" data-action="edit">Edit</button>
@@ -873,7 +992,7 @@ function importChores(incoming) {
     let r = state.rooms.find(x => x.name.toLowerCase() === src.name.toLowerCase());
     if (!r) { r = { id: uid(), name: src.name, icon: typeof src.icon === 'string' ? src.icon : guessIcon(src.name) }; state.rooms.push(r); }
     if (state.tasks.some(x => x.roomId === r.id && x.name.toLowerCase() === t.name.toLowerCase())) { skipped++; return; }
-    state.tasks.push({ id: uid(), roomId: r.id, name: t.name.trim(), every: Math.round(+t.every), base: t.base,
+    state.tasks.push({ id: uid(), roomId: r.id, name: t.name.trim(), every: Math.round(+t.every), base: t.base, push: +t.push || 0,
       lastDone: t.lastDone, history: (t.history || []).slice(), paused: !!t.paused });
     added++;
   });
@@ -904,6 +1023,8 @@ const actions = {
   },
   'edit': () => openEdit(ctx.id),
   'copy-open': () => openCopy(ctx.id),
+  'push-one': b => { const id = ctx.id; closeSheet(); pushBack([id], +b.dataset.days); },
+  'push-reset': () => { const t = task(ctx.id); t.push = 0; save(); render(); openTask(t.id); toast('Back to its normal due date'); },
   'copy-all': () => {
     const boxes = [...sheet.querySelectorAll('input[data-copy-room]:not(:disabled)')];
     const anyOff = boxes.some(x => !x.checked);
@@ -1071,7 +1192,7 @@ function applyUpdate(latest) {
   toast('Updating…');
   setTimeout(() => location.reload(), 700);
 }
-function idle() { return !backdrop.classList.contains('open') && !press && Date.now() - lastTouch > 120000; }
+function idle() { return !backdrop.classList.contains('open') && !press && !selecting && Date.now() - lastTouch > 120000; }
 setTimeout(() => checkForUpdate(false), 60000);              // shortly after opening
 setInterval(() => checkForUpdate(false), 6 * 3600000);       // and every 6 hours
 

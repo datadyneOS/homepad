@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="HomePad">
 <!-- Bump this whenever you upload a new version, so the iPad knows to update itself. -->
-<meta name="app-version" content="2026-12-06.1">
+<meta name="app-version" content="2026-12-06.3">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>HomePad</title>
 <style>
@@ -54,8 +54,8 @@ body.selecting .pill-btn { background: var(--fg); color: var(--bg); border-color
 .sel-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .sel-row .spacer { flex: 1; }
 #push-n { width: 80px; }
-body.selecting main { padding-bottom: 170px; }
-body.selecting { --toast-lift: 150px; }
+body.selecting main { padding-bottom: 230px; }
+body.selecting { --toast-lift: 205px; }
 .sel-mark { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; border-radius: 50%; border: 2px solid hsl(var(--h) 30% 55%);
   background: rgba(255,255,255,0.7); display: grid; place-items: center; font-size: 15px; font-weight: 800; color: transparent; }
 .tile.selected { outline: 3px solid var(--accent); outline-offset: -3px; }
@@ -206,7 +206,8 @@ input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); f
 <div id="selbar" class="hidden">
   <div class="sel-row">
     <strong id="sel-count">Tap chores to select them</strong>
-    <button class="btn small-btn" data-sel="due">Select all orange &amp; red</button>
+    <button class="btn small-btn" data-sel="all">Select all</button>
+    <button class="btn small-btn" data-sel="due">Select orange &amp; red</button>
     <button class="btn small-btn" data-sel="clear">Clear</button>
     <span class="spacer"></span>
     <button class="btn small-btn" data-sel="exit">Cancel</button>
@@ -221,6 +222,12 @@ input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); f
     <span class="muted">or</span>
     <input type="number" id="push-n" min="1" max="365" placeholder="days" aria-label="Number of days">
     <button class="btn" data-push="custom">Push</button>
+  </div>
+  <div class="sel-row">
+    <span class="muted">Spread out over</span>
+    <button class="btn" data-spread="7">The next week</button>
+    <button class="btn" data-spread="14">The next 2 weeks</button>
+    <span class="muted small">A few chores a day, most overdue first, same jobs kept together.</span>
   </div>
 </div>
 <div id="backdrop"><div id="sheet"></div></div>
@@ -681,6 +688,49 @@ function pushBack(ids, days) {
     save(); render();
   });
 }
+// Gives a pile of chores new due dates spread across the next `days` days:
+// most overdue first, a few per day (fewer on days that are already busy), and frequent jobs with the same
+// name (e.g. every "Dust (quick)") kept on the same day. Chores are only ever moved later, never earlier,
+// and a chore never lands further out than its own interval (a 3-day chore stays within 3 days).
+function spreadOut(ids, days) {
+  const now = Date.now(), today = startOfDay(now);
+  const dayOf = t => Math.round((startOfDay(dueAt(t)) - today) / DAY);
+  const list = ids.map(task).filter(t => t && !t.paused && dayOf(t) < days);
+  if (!list.length) { toast('Nothing to spread: those chores are already due later than that'); return; }
+  // Frequent same-name chores travel together; bigger jobs (more than monthly) get their own day.
+  const units = new Map();
+  list.forEach(t => {
+    const key = t.every <= 30 ? 'name:' + t.name.toLowerCase() : 'id:' + t.id;
+    if (!units.has(key)) units.set(key, []);
+    units.get(key).push(t);
+  });
+  const ordered = [...units.values()].sort((a, b) =>
+    Math.max(...b.map(t => ratio(t, now))) - Math.max(...a.map(t => ratio(t, now))));
+  // How busy each day already is with chores that aren't being moved.
+  const moving = new Set(list.map(t => t.id));
+  const busy = Array(days).fill(0);
+  state.tasks.forEach(t => {
+    if (t.paused || moving.has(t.id)) return;
+    const d = Math.max(0, dayOf(t));
+    if (d < days) busy[d]++;
+  });
+  const before = list.map(t => [t, t.push || 0]);
+  ordered.forEach(unit => {
+    const lo = Math.max(0, Math.max(...unit.map(dayOf)));
+    const hi = Math.min(days - 1, Math.min(...unit.map(t => t.every)) - 1);
+    if (lo > hi) return;   // can't move it without pushing it past its own interval
+    let best = lo;
+    for (let d = lo; d <= hi; d++) if (busy[d] < busy[best]) best = d;
+    busy[best] += unit.length;
+    unit.forEach(t => { t.push = (t.push || 0) + Math.round((today + best * DAY - startOfDay(dueAt(t))) / DAY); });
+  });
+  save();
+  if (selecting) setSelecting(false); else render();
+  toast(`Spread ${list.length} chore${list.length === 1 ? '' : 's'} over the next ${days === 7 ? 'week' : span(days)}`, 'Undo', () => {
+    before.forEach(([t, p]) => { t.push = p; });
+    save(); render();
+  });
+}
 $('#select-btn').addEventListener('click', () => setSelecting(!selecting));
 $('#selbar').addEventListener('click', e => {
   const b = e.target.closest('button');
@@ -688,10 +738,18 @@ $('#selbar').addEventListener('click', e => {
   const now = Date.now();
   if (b.dataset.sel === 'exit') return setSelecting(false);
   if (b.dataset.sel === 'clear') { selected.clear(); updateSelCount(); return render(); }
+  if (b.dataset.sel === 'all') {
+    state.tasks.filter(t => !t.paused && (filter === 'all' || t.roomId === filter)).forEach(t => selected.add(t.id));
+    updateSelCount(); return render();
+  }
   if (b.dataset.sel === 'due') {
     state.tasks.filter(t => !t.paused && (filter === 'all' || t.roomId === filter) && stage(t, now) !== 'ok')
       .forEach(t => selected.add(t.id));
     updateSelCount(); return render();
+  }
+  if (b.dataset.spread) {
+    if (!selected.size) { toast('Tap the chores you want to spread out first, or Select orange & red'); return; }
+    return spreadOut([...selected], +b.dataset.spread);
   }
   if (b.dataset.push) {
     if (!selected.size) { toast('Tap the chores you want to push back first'); return; }

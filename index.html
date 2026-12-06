@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="HomePad">
 <!-- Bump this whenever you upload a new version, so the iPad knows to update itself. -->
-<meta name="app-version" content="2026-12-05.3">
+<meta name="app-version" content="2026-12-06.1">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>HomePad</title>
 <style>
@@ -123,8 +123,12 @@ body.selecting .tile-room { padding-right: 28px; }
 /* ===================== Toast ===================== */
 #toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom) + var(--toast-lift, 0px)); transform: translate(-50%, 140%);
   background: #23262b; color: #fff; border-radius: 999px; padding: 10px 10px 10px 20px; display: flex; align-items: center; gap: 14px;
-  font-size: 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.25); transition: transform 0.25s ease; z-index: 30; max-width: 90vw; }
-#toast.show { transform: translate(-50%, 0); }
+  font-size: 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.25); z-index: 30; max-width: 90vw;
+  /* Hidden toasts are fully invisible and untappable, wherever they sit */
+  opacity: 0; visibility: hidden; pointer-events: none;
+  transition: transform 0.25s ease, opacity 0.25s ease, visibility 0s linear 0.25s; }
+#toast.show { transform: translate(-50%, 0); opacity: 1; visibility: visible; pointer-events: auto;
+  transition: transform 0.25s ease, opacity 0.25s ease, visibility 0s; }
 #toast:not(:has(button)) { padding-right: 20px; }
 #toast button { background: #fff; color: #23262b; border: 0; border-radius: 999px; padding: 8px 16px; font-weight: 700; }
 
@@ -730,7 +734,12 @@ function toast(msg, actionLabel, fn) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, actionLabel ? 15000 : 2500);
 }
-function hideToast() { $('#toast').classList.remove('show'); }
+function hideToast() {
+  const el = $('#toast');
+  el.classList.remove('show');
+  const b = el.querySelector('button');
+  if (b) b.onclick = null;   // an old Undo can never fire once its message has gone
+}
 
 /* ---------- Sheets (dialogs) ---------- */
 const backdrop = $('#backdrop'), sheet = $('#sheet');

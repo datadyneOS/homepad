@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="HomePad">
 <!-- Bump this whenever you upload a new version, so the iPad knows to update itself. -->
-<meta name="app-version" content="2026-12-06.3">
+<meta name="app-version" content="2026-12-06.4">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>HomePad</title>
 <style>
@@ -670,16 +670,13 @@ function updateSelCount() {
   const n = selected.size;
   $('#sel-count').textContent = n ? `${n} selected` : 'Tap chores to select them';
 }
-// Moves each chore's due date later by `days`. Overdue chores are pushed from today, not from their old due date.
+// Moves each chore's own due date later by `days`, overdue ones included, so the board keeps its spacing.
+// (Select all + 5 days = "pretend the last 5 days didn't happen".)
 function pushBack(ids, days) {
-  const now = Date.now();
   const list = ids.map(task).filter(t => t && !t.paused);
   if (!list.length) return;
   const before = list.map(t => [t, t.push || 0]);
-  list.forEach(t => {
-    const from = Math.max(startOfDay(dueAt(t)), startOfDay(now));
-    t.push = (t.push || 0) + Math.round((from + days * DAY - startOfDay(dueAt(t))) / DAY);
-  });
+  list.forEach(t => { t.push = (t.push || 0) + days; });
   save();
   if (selecting) setSelecting(false); else render();
   const n = list.length;

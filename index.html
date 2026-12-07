@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="HomePad">
 <!-- Bump this whenever you upload a new version, so the iPad knows to update itself. -->
-<meta name="app-version" content="2026-12-06.4">
+<meta name="app-version" content="2026-12-07.2">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>HomePad</title>
 <style>
@@ -66,6 +66,10 @@ body.selecting { --toast-lift: 205px; }
 /* ===================== Room chips ===================== */
 nav { display: flex; gap: 8px; padding: 6px 24px 12px; overflow-x: auto; scrollbar-width: none; flex: none; }
 nav::-webkit-scrollbar { display: none; }
+nav:empty { display: none; }
+#cats { padding-top: 0; }
+#cats .chip { padding: 7px 14px; font-size: 14px; }
+.chip.dim { opacity: 0.45; }
 .chip { flex: none; display: flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 999px;
   border: 1px solid var(--line); background: var(--card); font-size: 15px; font-weight: 500; }
 .chip.on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
@@ -151,7 +155,7 @@ body.selecting .tile-room { padding-right: 28px; }
 .history li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .history li .grow { flex: 1; }
 .btn.small-btn { padding: 6px 12px; font-size: 14px; }
-label.field { display: block; margin-top: 14px; font-weight: 600; font-size: 14px; }
+label.field, div.field { display: block; margin-top: 14px; font-weight: 600; font-size: 14px; }
 label.field > input, label.field > select, label.field > .row { margin-top: 6px; }
 label.field > select { display: block; min-width: 260px; }
 input[type=text], input[type=number], input[type=date], select, textarea {
@@ -186,6 +190,26 @@ input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); f
 .confirm-box { width: min(420px, 90vw); background: var(--card); border-radius: 18px; padding: 20px 22px; box-shadow: 0 20px 60px rgba(0,0,0,0.3); font-size: 17px; }
 .confirm-box p { margin: 0 0 8px; }
 
+/* ===================== Evening routine banners ===================== */
+#routines { display: flex; flex-direction: column; gap: 10px; padding: 0 24px 10px; flex: none; }
+#routines:empty { display: none; }
+.routine { display: flex; align-items: center; gap: 16px; padding: 16px 20px; border-radius: 18px; color: #fff; cursor: pointer;
+  -webkit-touch-callout: none; box-shadow: 0 6px 20px rgba(0,0,0,0.12); }
+.routine.due { background: hsl(30 88% 50%); }
+.routine.urgent { background: hsl(0 75% 50%); animation: urgent-pulse 2.4s ease-in-out infinite; }
+@keyframes urgent-pulse { 0%, 100% { background: hsl(0 75% 50%); box-shadow: 0 6px 20px rgba(200,30,30,0.25); }
+  50% { background: hsl(0 85% 40%); box-shadow: 0 6px 34px rgba(200,30,30,0.55); } }
+@media (prefers-reduced-motion: reduce) { .routine.urgent { animation: none; } }
+.routine .r-icon { font-size: 34px; line-height: 1; }
+.routine .r-text { flex: 1; }
+.routine .r-name { font-size: 24px; font-weight: 700; letter-spacing: -0.01em; }
+.routine .r-sub { font-size: 15px; opacity: 0.9; margin-top: 2px; }
+.routine .r-skip { background: rgba(255,255,255,0.2); color: #fff; border: 1px solid rgba(255,255,255,0.45); border-radius: 999px;
+  padding: 10px 16px; font-weight: 600; font-size: 15px; }
+.night-picks { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.night-picks label { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 999px; font-weight: 500; }
+input[type=time] { font-size: 17px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+
 /* ===================== Night dimming ===================== */
 #night { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 3s ease; z-index: 50; }
 #night.on { opacity: 0.55; }
@@ -200,7 +224,9 @@ input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); f
   <button class="pill-btn" id="select-btn">Select</button>
   <button class="icon-btn" id="gear" aria-label="Settings">⚙︎</button>
 </header>
+<div id="routines"></div>
 <nav id="chips"></nav>
+<nav id="cats"></nav>
 <main id="grid"></main>
 <div id="toast"></div>
 <div id="selbar" class="hidden">
@@ -356,9 +382,41 @@ const LIBRARY = [
   ]],
 ];
 
+/* ---------- Categories ---------- */
+const DEFAULT_CATEGORIES = [
+  { id: 'c-dust', name: 'Dusting', icon: '🪶' },
+  { id: 'c-clean', name: 'Cleaning', icon: '🧽' },
+  { id: 'c-tidy', name: 'Tidying', icon: '📦' },
+  { id: 'c-floor', name: 'Floors', icon: '🧹' },
+  { id: 'c-laundry', name: 'Laundry & beds', icon: '🧺' },
+  { id: 'c-glass', name: 'Windows & mirrors', icon: '🪟' },
+  { id: 'c-maint', name: 'Maintenance', icon: '🔧' },
+];
+// Best guess from a chore's name. First match wins, so the order matters.
+const CATEGORY_GUESSES = [
+  [/filter|hot ?wash|maintenance|descale|smoke|alarm|extractor|bleed|water container|service/i, 'c-maint'],
+  [/dust|cobweb/i, 'c-dust'],
+  [/tidy|declutter|\bsort\b|rotate|clean out cupboards|organi[sz]e/i, 'c-tidy'],
+  [/window|mirror|glass/i, 'c-glass'],
+  [/vacuum|hoover|floor|\bmop\b|sweep/i, 'c-floor'],
+  [/sheet|linen|\bbed|mattress|towel|bath mat|duvet|pillow|cushion|curtain|laundry/i, 'c-laundry'],
+  [/clean|wipe|scrub|wash|disinfect|polish/i, 'c-clean'],
+];
+function guessCategory(name, cats) {
+  const m = CATEGORY_GUESSES.find(([re]) => re.test(name));
+  return m && cats.some(c => c.id === m[1]) ? m[1] : '';
+}
+
 /* ---------- State ---------- */
 function freshState() {
-  return { version: 1, rooms: [], tasks: [], settings: { nightDim: true, nightFrom: 22, nightTo: 7 } };
+  return { version: 1, rooms: [], categories: DEFAULT_CATEGORIES.map(c => ({ ...c })), tasks: [], routines: [],
+    settings: { nightDim: true, nightFrom: 22, nightTo: 7, routinesPaused: false } };
+}
+// Evening routine jobs: shown as a banner at the top on chosen nights, from `start` (orange) and red from `urgent`.
+// `days` are the nights it applies to (0 = Sunday night … 6 = Saturday night). It resets at 4am.
+// `done` / `skip` hold the date of the evening it was done or skipped.
+function exampleRoutine() {
+  return { id: 'r-lunches', name: 'Make school lunches', icon: '🥪', days: [0, 1, 2, 3, 4], start: '20:00', urgent: '21:00', done: '', skip: '' };
 }
 function load() {
   try {
@@ -374,7 +432,8 @@ function save() {
 let state = load();
 /* ---------- Room icons (Apple emoji: colourful, tiny, nothing to download) ---------- */
 const ICONS = ['🍳','🍽️','☕️','🧊','🛋️','📺','🛁','🚿','🚽','🪥','🛏️','🧸','👶','🎮','📚','💻',
-  '🚪','🪜','🧺','👕','🧹','🧽','🗑️','🏠','🌳','🌷','🪴','🛖','🚗','🔧','🐶','🐱','🧯','⭐️','❤️','✨'];
+  '🚪','🪜','🧺','👕','🧹','🧽','🗑️','🏠','🌳','🌷','🪴','🛖','🚗','🔧','🐶','🐱','🧯','⭐️','❤️','✨',
+  '🪶','🪟','📦','🫧','🧴','🪣','🧤','🛠️','🔌','🧻','👟','🧥'];
 const ICON_GUESSES = [
   [/kitchen/i, '🍳'], [/dining/i, '🍽️'], [/living|lounge|sitting|family|tv/i, '🛋️'],
   [/toilet|wc|loo|cloak/i, '🚽'], [/shower/i, '🚿'], [/bath|ensuite|en-suite/i, '🛁'],
@@ -390,7 +449,15 @@ const roomIcon = r => (r && r.icon) ? `<span class="ico">${esc(r.icon)}</span>` 
 function normalize(s) {
   // Rooms from before icons existed get a best guess ('' means "no icon" was chosen, so it's left alone).
   s.rooms.forEach(r => { if (typeof r.icon !== 'string') r.icon = guessIcon(r.name); });
+  // Boards from before categories existed get the default set, and each chore a guess from its name
+  // ('' means "no category", so a chore set that way is left alone).
+  if (!Array.isArray(s.categories)) s.categories = DEFAULT_CATEGORIES.map(c => ({ ...c }));
+  // Evening routine: boards from before it existed get one example to edit or delete.
+  if (!Array.isArray(s.routines)) s.routines = [exampleRoutine()];
+  if (!s.settings) s.settings = {};
+  if (typeof s.settings.routinesPaused !== 'boolean') s.settings.routinesPaused = false;
   s.tasks.forEach(t => {
+    if (typeof t.cat !== 'string') t.cat = guessCategory(t.name, s.categories);
     if (!Array.isArray(t.history)) t.history = [];
     // Chores saved before `base` existed: assume they were due when first recorded.
     if (typeof t.push !== 'number') t.push = 0;
@@ -409,14 +476,17 @@ const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(3
 const task = id => state.tasks.find(t => t.id === id);
 const room = id => state.rooms.find(r => r.id === id);
 const roomName = id => (room(id) || { name: 'Other' }).name;
+const category = id => state.categories.find(c => c.id === id);
+const catIcon = c => (c && c.icon) ? `<span class="ico">${esc(c.icon)}</span>` : '';
 function ensureRoom(name) {
   name = name.trim();
   let r = state.rooms.find(x => x.name.toLowerCase() === name.toLowerCase());
   if (!r) { r = { id: uid(), name, icon: guessIcon(name) }; state.rooms.push(r); }
   return r;
 }
-function addTask(roomId, name, every, startAt) {
-  const t = { id: uid(), roomId, name: name.trim(), every, base: startAt, lastDone: startAt, history: [], paused: false };
+function addTask(roomId, name, every, startAt, cat) {
+  if (typeof cat !== 'string') cat = guessCategory(name, state.categories);
+  const t = { id: uid(), roomId, cat, name: name.trim(), every, base: startAt, lastDone: startAt, history: [], paused: false };
   state.tasks.push(t);
   return t;
 }
@@ -498,8 +568,12 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 const $ = s => document.querySelector(s);
 
 /* ---------- Rendering ---------- */
-const grid = $('#grid'), chips = $('#chips');
-let filter = 'all';
+const grid = $('#grid'), chips = $('#chips'), catChips = $('#cats');
+let filter = 'all';      // room id, or 'all'
+let catFilter = 'all';   // category id, '__none' for chores without one, or 'all'
+const inRoom = t => filter === 'all' || t.roomId === filter;
+const inCat = t => catFilter === 'all' || (catFilter === '__none' ? !t.cat : t.cat === catFilter);
+const visible = t => inRoom(t) && inCat(t);
 let frozen = null;   // keeps tile order still for a moment after a tap, so the grid doesn't jump
 
 // Order: grouped by colour (red, then orange, then green, then paused); within each group, soonest due first
@@ -526,20 +600,31 @@ function renderHeader(now) {
     (parts.length ? parts.join('<span class="muted">·</span>') : dot(140) + 'All caught up');
   $('#summary').classList.toggle('hidden', active.length === 0);
 }
+// Room buttons show the worst colour for that room within the chosen category, and category buttons the worst
+// colour for that category within the chosen room. Buttons with nothing matching are dimmed.
 function renderChips(now) {
   if (filter !== 'all' && !room(filter)) filter = 'all';
-  const worst = id => {
-    const ranks = state.tasks.filter(t => !t.paused && (id === 'all' || t.roomId === id)).map(t => STAGE_RANK[stage(t, now)]);
+  if (catFilter !== 'all' && catFilter !== '__none' && !category(catFilter)) catFilter = 'all';
+  const worst = pred => {
+    const ranks = state.tasks.filter(t => !t.paused && pred(t)).map(t => STAGE_RANK[stage(t, now)]);
     if (!ranks.length) return null;
     const top = Math.max(...ranks);
     return STAGE_HUE[Object.keys(STAGE_RANK).find(k => STAGE_RANK[k] === top)];
   };
-  const chip = (id, label, r) => {
-    const h = worst(id);
-    return `<button class="chip ${filter === id ? 'on' : ''}" data-room="${id}">${h === null ? '' : `<span class="dot" style="--h:${h}"></span>`}${roomIcon(r)}${esc(label)}</button>`;
-  };
+  const chip = (kind, id, label, icon, on, h, dimmable) =>
+    `<button class="chip ${on ? 'on' : ''} ${h === null && dimmable ? 'dim' : ''}" data-${kind}="${id}">${h === null ? '' : `<span class="dot" style="--h:${h}"></span>`}${icon}${esc(label)}</button>`;
   const used = state.rooms.filter(r => state.tasks.some(t => t.roomId === r.id));
-  chips.innerHTML = state.tasks.length ? chip('all', 'Everything') + used.map(r => chip(r.id, r.name, r)).join('') : '';
+  chips.innerHTML = state.tasks.length
+    ? chip('room', 'all', 'Everything', '', filter === 'all', worst(inCat), false)
+      + used.map(r => chip('room', r.id, r.name, roomIcon(r), filter === r.id, worst(t => t.roomId === r.id && inCat(t)), catFilter !== 'all')).join('')
+    : '';
+  const usedCats = state.categories.filter(c => state.tasks.some(t => t.cat === c.id));
+  const hasNone = state.tasks.some(t => !t.cat);
+  catChips.innerHTML = usedCats.length
+    ? chip('cat', 'all', 'All jobs', '', catFilter === 'all', worst(inRoom), false)
+      + usedCats.map(c => chip('cat', c.id, c.name, catIcon(c), catFilter === c.id, worst(t => t.cat === c.id && inRoom(t)), filter !== 'all')).join('')
+      + (hasNone ? chip('cat', '__none', 'Other', '', catFilter === '__none', worst(t => !t.cat && inRoom(t)), filter !== 'all') : '')
+    : '';
 }
 function tileHTML(t, now, size) {
   const r = ratio(t, now);
@@ -558,11 +643,60 @@ function tileHTML(t, now, size) {
     <div class="bar"><i style="width:${t.paused ? 0 : Math.min(100, Math.round(r * 100))}%"></i></div>
   </div>`;
 }
+/* ---------- Evening routine ---------- */
+const RESET_HOUR = 4;
+const NIGHTS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const toMinutes = hhmm => { const [h, m] = String(hhmm || '0:0').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
+const fmtTime = hhmm => {
+  const mins = toMinutes(hhmm), h = Math.floor(mins / 60) % 24, m = mins % 60;
+  return (h % 12 || 12) + (m ? ':' + String(m).padStart(2, '0') : '') + (h < 12 ? 'am' : 'pm');
+};
+// The evening a moment belongs to: before 4am still counts as the night before.
+function eveningOf(now) {
+  const d = new Date(now);
+  if (d.getHours() < RESET_HOUR) d.setDate(d.getDate() - 1);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+// null (not showing), 'due' (orange) or 'urgent' (red, pulsing)
+function routineStatus(r, now) {
+  if (state.settings.routinesPaused) return null;
+  const ev = eveningOf(now), key = isoDate(ev.getTime());
+  if (!r.days.includes(ev.getDay()) || r.done === key || r.skip === key) return null;
+  const mins = Math.floor((now - ev.getTime()) / 60000);   // minutes since midnight of that evening (can pass 24h)
+  if (mins < toMinutes(r.start)) return null;
+  return mins >= toMinutes(r.urgent) ? 'urgent' : 'due';
+}
+function renderRoutines(now) {
+  const list = state.routines.map(r => [r, routineStatus(r, now)]).filter(([, st]) => st);
+  $('#routines').innerHTML = list.map(([r, st]) => `
+    <div class="routine ${st}" data-rid="${r.id}" role="button">
+      <span class="r-icon">${esc(r.icon || '⏰')}</span>
+      <div class="r-text"><div class="r-name">${esc(r.name)}</div>
+        <div class="r-sub">${st === 'urgent' ? 'Needs doing now' : 'Tonight, before ' + fmtTime(r.urgent)} · tap when done</div></div>
+      <button class="r-skip" data-skip="${r.id}">Not tonight</button>
+    </div>`).join('');
+}
+$('#routines').addEventListener('click', e => {
+  const skip = e.target.closest('[data-skip]');
+  const banner = e.target.closest('.routine');
+  if (!banner) return;
+  const r = state.routines.find(x => x.id === banner.dataset.rid);
+  if (!r) return;
+  const key = isoDate(eveningOf(Date.now()).getTime());
+  const field = skip ? 'skip' : 'done';
+  const before = r[field];
+  r[field] = key;
+  save(); render();
+  toast((skip ? 'Skipped tonight: ' : 'Done: ') + r.name, 'Undo', () => { r[field] = before; save(); render(); });
+});
+
 function render() {
   const now = Date.now();
   renderHeader(now);
+  renderRoutines(now);
   renderChips(now);
-  const list = state.tasks.filter(t => filter === 'all' || t.roomId === filter);
+  const list = state.tasks.filter(visible);
   if (frozen && now < frozen.until) {
     const pos = new Map(frozen.ids.map((id, i) => [id, i]));
     list.sort((a, b) => (pos.has(a.id) ? pos.get(a.id) : 1e9) - (pos.has(b.id) ? pos.get(b.id) : 1e9));
@@ -570,7 +704,12 @@ function render() {
     frozen = null;
     list.sort(byUrgency(now));
   }
-  if (!list.length) { grid.innerHTML = `<div class="empty">No chores yet.<br>Tap the ⚙︎ button to add some.</div>`; return; }
+  if (!list.length) {
+    grid.innerHTML = state.tasks.length
+      ? `<div class="empty">Nothing here for that room and category.</div>`
+      : `<div class="empty">No chores yet.<br>Tap the ⚙︎ button to add some.</div>`;
+    return;
+  }
   const cols = { l: colsFor(200, 14), m: colsFor(165, 12), s: colsFor(140, 10) };
   const bigCount = 2 * cols.l, midCount = 2 * cols.m;   // 2 large rows, then 2 medium rows
   const sizeOf = (t, i) => (frozen && frozen.sizes && frozen.sizes.get(t.id)) || (i < bigCount ? 'l' : i < bigCount + midCount ? 'm' : 's');
@@ -736,11 +875,11 @@ $('#selbar').addEventListener('click', e => {
   if (b.dataset.sel === 'exit') return setSelecting(false);
   if (b.dataset.sel === 'clear') { selected.clear(); updateSelCount(); return render(); }
   if (b.dataset.sel === 'all') {
-    state.tasks.filter(t => !t.paused && (filter === 'all' || t.roomId === filter)).forEach(t => selected.add(t.id));
+    state.tasks.filter(t => !t.paused && visible(t)).forEach(t => selected.add(t.id));
     updateSelCount(); return render();
   }
   if (b.dataset.sel === 'due') {
-    state.tasks.filter(t => !t.paused && (filter === 'all' || t.roomId === filter) && stage(t, now) !== 'ok')
+    state.tasks.filter(t => !t.paused && visible(t) && stage(t, now) !== 'ok')
       .forEach(t => selected.add(t.id));
     updateSelCount(); return render();
   }
@@ -761,6 +900,14 @@ chips.addEventListener('click', e => {
   const c = e.target.closest('.chip');
   if (!c) return;
   filter = c.dataset.room;
+  frozen = null;
+  render();
+  grid.scrollTop = 0;
+});
+catChips.addEventListener('click', e => {
+  const c = e.target.closest('.chip');
+  if (!c) return;
+  catFilter = c.dataset.cat;
   frozen = null;
   render();
   grid.scrollTop = 0;
@@ -818,12 +965,21 @@ sheet.addEventListener('change', e => {
     const r = room(el.dataset.id);
     if (r && el.value.trim()) { r.name = el.value.trim(); save(); render(); }
   }
+  if (el.classList.contains('cat-name')) {
+    const c = category(el.dataset.id);
+    if (c && el.value.trim()) { c.name = el.value.trim(); save(); render(); }
+  }
   if (el.id === 'file-in' && el.files && el.files[0]) {
     const mode = ctx.fileMode;
     el.files[0].text().then(text => handleBackupText(text, mode)).catch(() => toast("Couldn't read that file"));
     return;
   }
   if (el.id === 'room-select') $('#new-room-field').classList.toggle('hidden', el.value !== '__new');
+  if (el.id === 'routines-paused') {
+    state.settings.routinesPaused = el.checked;
+    save(); render();
+    toast(el.checked ? 'Evening routine paused' : 'Evening routine back on');
+  }
   if (['night-on', 'night-from', 'night-to'].includes(el.id)) {
     state.settings.nightDim = $('#night-on').checked;
     state.settings.nightFrom = +$('#night-from').value;
@@ -844,7 +1000,7 @@ function openTask(id) {
       <button class="btn small-btn" data-action="hist-del" data-ts="${ts}" aria-label="Remove this record">Remove</button></li>`).join('')
     || '<li class="muted">No record yet</li>';
   openSheet(`
-    <div class="sheet-head"><div><h2>${esc(t.name)}</h2><div class="muted">${roomIcon(room(t.roomId))}${esc(roomName(t.roomId))} · ${everyText(t.every)}</div></div>${closeBtn}</div>
+    <div class="sheet-head"><div><h2>${esc(t.name)}</h2><div class="muted">${roomIcon(room(t.roomId))}${esc(roomName(t.roomId))}${category(t.cat) ? ` · ${catIcon(category(t.cat))}${esc(category(t.cat).name)}` : ''} · ${everyText(t.every)}</div></div>${closeBtn}</div>
     <div class="status-line"><span class="dot" style="--h:${STAGE_HUE[stage(t, now)]}"></span>${t.paused ? 'Paused' : dueText(t, now)}
       ${!t.paused && t.push ? `<span class="pushed">· pushed back ${span(t.push)}</span>` : ''}</div>
     <div class="row">
@@ -877,6 +1033,10 @@ function openEdit(id) {
   const defaultRoom = t ? t.roomId : (filter !== 'all' ? filter : (state.rooms[0] || {}).id);
   const roomOpts = state.rooms.map(r => `<option value="${r.id}" ${r.id === defaultRoom ? 'selected' : ''}>${esc(r.name)}</option>`).join('')
     + `<option value="__new" ${state.rooms.length ? '' : 'selected'}>New room…</option>`;
+  const defaultCat = t ? t.cat : (catFilter !== 'all' && catFilter !== '__none' ? catFilter : '__auto');
+  const catOpts = (t ? '' : `<option value="__auto" ${defaultCat === '__auto' ? 'selected' : ''}>Choose from the name</option>`)
+    + state.categories.map(c => `<option value="${c.id}" ${c.id === defaultCat ? 'selected' : ''}>${esc(c.icon ? c.icon + ' ' + c.name : c.name)}</option>`).join('')
+    + `<option value="" ${defaultCat === '' ? 'selected' : ''}>No category</option>`;
   const unitOpts = [[1, 'days'], [7, 'weeks'], [30, 'months'], [365, 'years']]
     .map(([v, l]) => `<option value="${v}" ${v === unit ? 'selected' : ''}>${l}</option>`).join('');
   openSheet(`
@@ -884,13 +1044,14 @@ function openEdit(id) {
     <label class="field">What needs doing?<input type="text" id="f-name" value="${t ? esc(t.name) : ''}" placeholder="e.g. Clean the ensuite"></label>
     <label class="field">Room<select id="room-select">${roomOpts}</select></label>
     <label class="field ${state.rooms.length ? 'hidden' : ''}" id="new-room-field">New room name<input type="text" id="f-room" placeholder="e.g. Ensuite"></label>
+    <label class="field">Category<select id="f-cat">${catOpts}</select></label>
     <label class="field">How often?<div class="row" style="margin-top:6px">Every <input type="number" id="f-n" min="1" value="${n}"> <select id="f-unit">${unitOpts}</select></div></label>
     ${t ? '' : `<label class="field">When was it last done?<select id="f-start">${START_OPTIONS}</select></label>`}
     <div class="row" style="justify-content:flex-end; margin-top:20px">
       <button class="btn" data-action="close">Cancel</button>
       <button class="btn primary" data-action="save-task">${t ? 'Save' : 'Add chore'}</button>
     </div>`);
-  if (!t) setTimeout(() => $('#f-name').focus(), 50);
+  if (!t) setTimeout(() => { const f = $('#f-name'); if (f) f.focus(); }, 50);
 }
 
 // Turns the "When was it last done?" choice into an estimated last-done time.
@@ -934,6 +1095,8 @@ function openSettings() {
       <button class="menu-item" data-action="add-task">＋ Add a chore</button>
       <button class="menu-item" data-action="library">Add chores from the starter list</button>
       <button class="menu-item" data-action="rooms">Rooms</button>
+      <button class="menu-item" data-action="categories">Categories</button>
+      <button class="menu-item" data-action="routines">Evening routine${state.settings.routinesPaused ? ' (paused)' : ''}</button>
       <button class="menu-item" data-action="backup">Backup, import &amp; restore</button>
       <button class="menu-item" data-action="update">Check for update</button>
     </div>
@@ -986,14 +1149,73 @@ function openRooms() {
     <div class="room-row"><input type="text" id="new-room" placeholder="e.g. Downstairs toilet"><button class="btn primary" data-action="room-add">Add</button></div>`);
 }
 
-/* Icon picker for a room */
-function openIconPicker(roomId) {
-  const r = room(roomId);
-  if (!r) return;
+/* Categories */
+function openCategories() {
+  const rows = state.categories.map((c, i) => {
+    const n = state.tasks.filter(t => t.cat === c.id).length;
+    return `<div class="room-row"><button class="btn icon-pick" data-action="icon-open" data-kind="cat" data-id="${c.id}" aria-label="Choose icon">${c.icon ? esc(c.icon) : '＋'}</button>
+      <input type="text" class="cat-name" data-id="${c.id}" value="${esc(c.name)}">
+      <span class="muted small" style="width:64px">${n} chore${n === 1 ? '' : 's'}</span>
+      <button class="btn" data-action="cat-up" data-id="${c.id}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">↑</button>
+      <button class="btn danger" data-action="cat-del" data-id="${c.id}">Delete</button></div>`;
+  }).join('');
+  const none = state.tasks.filter(t => !t.cat).length;
   openSheet(`
-    <div class="sheet-head"><h2>Icon for ${esc(r.name)}</h2>${closeBtn}</div>
-    <div class="icon-grid">${ICONS.map(ic => `<button class="icon-choice ${ic === r.icon ? 'on' : ''}" data-action="icon-set" data-id="${r.id}" data-icon="${ic}">${ic}</button>`).join('')}</div>
-    <div class="row split"><button class="btn" data-action="icon-set" data-id="${r.id}" data-icon="">No icon</button><button class="btn" data-action="rooms">Back</button></div>`);
+    <div class="sheet-head"><h2>Categories</h2>${closeBtn}</div>
+    <p class="muted">Tap the icon to change it, or edit a name to rename. Deleting a category keeps its chores; they just move to "Other". To change a chore's category, hold its tile → Edit.</p>
+    ${rows || '<p class="muted">No categories yet.</p>'}
+    ${none ? `<p class="muted small" style="margin-top:12px">${none} chore${none === 1 ? ' has' : 's have'} no category (shown under "Other").</p>` : ''}
+    <h3>Add a category</h3>
+    <div class="room-row"><input type="text" id="new-cat" placeholder="e.g. Garden"><button class="btn primary" data-action="cat-add">Add</button></div>`);
+}
+
+/* Evening routine */
+function openRoutines() {
+  const rows = state.routines.map(r => `<div class="room-row">
+      <span style="font-size:24px">${esc(r.icon || '⏰')}</span>
+      <div style="flex:1"><strong>${esc(r.name)}</strong><div class="muted small">${r.days.length === 7 ? 'Every night' : r.days.map(d => NIGHTS[d]).join(', ') + ' nights'} · from ${fmtTime(r.start)}, red at ${fmtTime(r.urgent)}</div></div>
+      <button class="btn" data-action="routine-edit" data-id="${r.id}">Edit</button></div>`).join('');
+  openSheet(`
+    <div class="sheet-head"><h2>Evening routine</h2>${closeBtn}</div>
+    <p class="muted">Jobs that must happen on certain nights, like school lunches. They appear as a banner at the top: orange from the start time, then red and pulsing. Tap the banner when done. They reset at 4am.</p>
+    <label class="check-row"><input type="checkbox" id="routines-paused" ${state.settings.routinesPaused ? 'checked' : ''}> Paused for holidays (hides all of them until switched back)</label>
+    <h3>Jobs</h3>
+    ${rows || '<p class="muted">None yet.</p>'}
+    <div class="row"><button class="btn primary" data-action="routine-edit" data-id="">＋ Add an evening job</button></div>`);
+}
+function openRoutineEdit(id) {
+  const r = state.routines.find(x => x.id === id) || { id: '', name: '', icon: '⏰', days: [0, 1, 2, 3, 4], start: '20:00', urgent: '21:00' };
+  ctx = { rid: r.id };
+  const ROUTINE_ICONS = ['⏰', '🥪', '🎒', '👕', '📚', '🔌', '🗑️', '🍼', '💊', '🧺', '🐶', '⭐️'];
+  // Monday-first order for the night picker
+  const nightPicks = [1, 2, 3, 4, 5, 6, 0].map(d =>
+    `<label><input type="checkbox" class="r-night" value="${d}" ${r.days.includes(d) ? 'checked' : ''}>${NIGHTS[d]}</label>`).join('');
+  openSheet(`
+    <div class="sheet-head"><h2>${r.id ? 'Edit evening job' : 'Add an evening job'}</h2>${closeBtn}</div>
+    <label class="field">What needs doing?<input type="text" id="r-name" value="${esc(r.name)}" placeholder="e.g. Make school lunches"></label>
+    <div class="field">Icon<div class="icon-grid" style="margin-top:6px">${ROUTINE_ICONS.map(ic =>
+      `<button class="icon-choice ${ic === r.icon ? 'on' : ''}" data-action="r-icon" data-icon="${ic}">${ic}</button>`).join('')}</div></div>
+    <div class="field">Which nights?<div class="night-picks">${nightPicks}</div>
+      <div class="muted small" style="margin-top:4px">For school lunches, that's Sun–Thu (the nights before school days).</div></div>
+    <label class="field">Appears at (orange)<div class="row" style="margin-top:6px"><input type="time" id="r-start" value="${esc(r.start)}"></div></label>
+    <label class="field">Goes red at<div class="row" style="margin-top:6px"><input type="time" id="r-urgent" value="${esc(r.urgent)}"></div></label>
+    <div class="row split" style="margin-top:20px">
+      ${r.id ? '<button class="btn danger" data-action="routine-del">Delete</button>' : '<span></span>'}
+      <span><button class="btn" data-action="routines">Cancel</button> <button class="btn primary" data-action="routine-save">Save</button></span>
+    </div>`);
+  ctx.icon = r.icon || '⏰';
+}
+
+/* Icon picker for a room or a category */
+function openIconPicker(id, kind) {
+  const isCat = kind === 'cat';
+  const item = isCat ? category(id) : room(id);
+  if (!item) return;
+  const set = ic => `data-action="icon-set" data-kind="${isCat ? 'cat' : 'room'}" data-id="${item.id}" data-icon="${ic}"`;
+  openSheet(`
+    <div class="sheet-head"><h2>Icon for ${esc(item.name)}</h2>${closeBtn}</div>
+    <div class="icon-grid">${ICONS.map(ic => `<button class="icon-choice ${ic === item.icon ? 'on' : ''}" ${set(ic)}>${ic}</button>`).join('')}</div>
+    <div class="row split"><button class="btn" ${set('')}>No icon</button><button class="btn" data-action="${isCat ? 'categories' : 'rooms'}">Back</button></div>`);
 }
 
 /* Backup */
@@ -1058,9 +1280,21 @@ function importChores(incoming) {
     let r = state.rooms.find(x => x.name.toLowerCase() === src.name.toLowerCase());
     if (!r) { r = { id: uid(), name: src.name, icon: typeof src.icon === 'string' ? src.icon : guessIcon(src.name) }; state.rooms.push(r); }
     if (state.tasks.some(x => x.roomId === r.id && x.name.toLowerCase() === t.name.toLowerCase())) { skipped++; return; }
-    state.tasks.push({ id: uid(), roomId: r.id, name: t.name.trim(), every: Math.round(+t.every), base: t.base, push: +t.push || 0,
+    // Category: match by name, creating it if this board doesn't have it.
+    let cat = '';
+    const srcCat = (incoming.categories || []).find(c => c.id === t.cat);
+    if (srcCat) {
+      let c = state.categories.find(x => x.name.toLowerCase() === srcCat.name.toLowerCase());
+      if (!c) { c = { id: uid(), name: srcCat.name, icon: srcCat.icon || '' }; state.categories.push(c); }
+      cat = c.id;
+    }
+    state.tasks.push({ id: uid(), roomId: r.id, cat, name: t.name.trim(), every: Math.round(+t.every), base: t.base, push: +t.push || 0,
       lastDone: t.lastDone, history: (t.history || []).slice(), paused: !!t.paused });
     added++;
+  });
+  (incoming.routines || []).forEach(r => {
+    if (!state.routines.some(x => x.name.toLowerCase() === r.name.toLowerCase()))
+      state.routines.push({ ...r, id: uid(), done: '', skip: '' });
   });
   save(); closeSheet(); render();
   toast(`Added ${added} chore${added === 1 ? '' : 's'}` + (skipped ? ` · ${skipped} already here` : ''));
@@ -1101,7 +1335,7 @@ const actions = {
     const choice = $('#c-start').value;
     const picked = [...sheet.querySelectorAll('input[data-copy-room]:checked:not(:disabled)')].map(x => x.dataset.copyRoom);
     if (!picked.length) { toast('Tick at least one room'); return; }
-    picked.forEach(roomId => addTask(roomId, t.name, t.every, startFor(choice, t.every)));
+    picked.forEach(roomId => addTask(roomId, t.name, t.every, startFor(choice, t.every), t.cat));
     save(); closeSheet(); render();
     toast(`Copied to ${picked.length} room${picked.length === 1 ? '' : 's'}`);
   },
@@ -1135,11 +1369,13 @@ const actions = {
       if (!rn) { $('#f-room').focus(); return; }
       roomId = ensureRoom(rn).id;
     }
+    let cat = $('#f-cat').value;
+    if (cat === '__auto') cat = guessCategory(name, state.categories);
     const editing = !!ctx.id;
     if (editing) {
-      Object.assign(task(ctx.id), { name, every, roomId });
+      Object.assign(task(ctx.id), { name, every, roomId, cat });
     } else {
-      addTask(roomId, name, every, startFor($('#f-start').value, every));
+      addTask(roomId, name, every, startFor($('#f-start').value, every), cat);
     }
     save(); closeSheet(); render(); toast(editing ? 'Saved' : 'Added: ' + name);
   },
@@ -1165,11 +1401,55 @@ const actions = {
     if (count) toast(`Added ${count} chore${count === 1 ? '' : 's'}`);
   },
   'lib-empty': () => { save(); closeSheet(); render(); },
-  'icon-open': b => openIconPicker(b.dataset.id),
+  'icon-open': b => openIconPicker(b.dataset.id, b.dataset.kind),
   'icon-set': b => {
-    const r = room(b.dataset.id);
-    if (r) { r.icon = b.dataset.icon; save(); render(); }
-    openRooms();
+    const isCat = b.dataset.kind === 'cat';
+    const item = isCat ? category(b.dataset.id) : room(b.dataset.id);
+    if (item) { item.icon = b.dataset.icon; save(); render(); }
+    isCat ? openCategories() : openRooms();
+  },
+  'categories': openCategories,
+  'routines': openRoutines,
+  'routine-edit': b => openRoutineEdit(b.dataset.id),
+  'r-icon': b => {
+    ctx.icon = b.dataset.icon;
+    sheet.querySelectorAll('[data-action="r-icon"]').forEach(x => x.classList.toggle('on', x === b));
+  },
+  'routine-save': () => {
+    const name = $('#r-name').value.trim();
+    if (!name) { $('#r-name').focus(); return; }
+    const days = [...sheet.querySelectorAll('.r-night:checked')].map(x => +x.value).sort();
+    if (!days.length) { toast('Pick at least one night'); return; }
+    let start = $('#r-start').value || '20:00', urgent = $('#r-urgent').value || start;
+    if (toMinutes(urgent) < toMinutes(start)) urgent = start;
+    let r = state.routines.find(x => x.id === ctx.rid);
+    if (!r) { r = { id: uid(), done: '', skip: '' }; state.routines.push(r); }
+    Object.assign(r, { name, icon: ctx.icon || '⏰', days, start, urgent });
+    save(); render(); openRoutines(); toast('Saved: ' + name);
+  },
+  'routine-del': async () => {
+    const r = state.routines.find(x => x.id === ctx.rid);
+    if (!r || !(await ask(`Delete "${r.name}" from the evening routine?`, 'Delete'))) return;
+    state.routines = state.routines.filter(x => x.id !== r.id);
+    save(); render(); openRoutines();
+  },
+  'cat-up': b => {
+    const i = state.categories.findIndex(c => c.id === b.dataset.id);
+    if (i > 0) { [state.categories[i - 1], state.categories[i]] = [state.categories[i], state.categories[i - 1]]; save(); render(); openCategories(); }
+  },
+  'cat-del': async b => {
+    const c = category(b.dataset.id);
+    const n = state.tasks.filter(t => t.cat === c.id).length;
+    if (!(await ask(n ? `Delete the "${c.name}" category? Its ${n} chore${n === 1 ? '' : 's'} will stay, under "Other".` : `Delete the "${c.name}" category?`, 'Delete'))) return;
+    state.tasks.forEach(t => { if (t.cat === c.id) t.cat = ''; });
+    state.categories = state.categories.filter(x => x.id !== c.id);
+    save(); render(); openCategories();
+  },
+  'cat-add': () => {
+    const v = $('#new-cat').value.trim();
+    if (!v) return;
+    if (!state.categories.some(c => c.name.toLowerCase() === v.toLowerCase())) state.categories.push({ id: uid(), name: v, icon: '' });
+    save(); render(); openCategories();
   },
   'room-up': b => {
     const i = state.rooms.findIndex(r => r.id === b.dataset.id);

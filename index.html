@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="HomePad">
 <!-- Bump this whenever you upload a new version, so the iPad knows to update itself. -->
-<meta name="app-version" content="2026-12-07.3">
+<meta name="app-version" content="2026-12-07.5">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>HomePad</title>
 <style>
@@ -190,6 +190,20 @@ input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); f
 .confirm-box { width: min(420px, 90vw); background: var(--card); border-radius: 18px; padding: 20px 22px; box-shadow: 0 20px 60px rgba(0,0,0,0.3); font-size: 17px; }
 .confirm-box p { margin: 0 0 8px; }
 
+/* ===================== Safety net ===================== */
+#gear { position: relative; }
+#gear.has-problems::after { content: ''; position: absolute; top: 1px; right: 1px; width: 12px; height: 12px; border-radius: 50%;
+  background: #e0362c; border: 2px solid var(--card); }
+#problem-bar { position: fixed; top: calc(12px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 60;
+  display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 18px; border-radius: 999px;
+  background: #23262b; color: #fff; box-shadow: 0 10px 30px rgba(0,0,0,0.3); font-size: 16px; }
+#problem-bar button { border: 0; border-radius: 999px; padding: 8px 14px; font-weight: 700; }
+#problem-reload { background: #fff; color: #23262b; }
+#problem-dismiss { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,0.4) !important; }
+.log { list-style: none; margin: 0; padding: 0; font-size: 14px; }
+.log li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.log code { font-size: 12px; overflow-wrap: anywhere; }
+
 /* ===================== Evening routine banners ===================== */
 #routines { display: flex; flex-direction: column; gap: 10px; padding: 0 24px 10px; flex: none; }
 #routines:empty { display: none; }
@@ -261,6 +275,8 @@ input[type=time] { font-size: 17px; padding: 10px 12px; border-radius: 10px; bor
   <div class="row" style="justify-content:flex-end"><button class="btn" id="confirm-no">Cancel</button><button class="btn danger" id="confirm-yes">OK</button></div>
 </div></div>
 <div id="night"></div>
+<div id="problem-bar" class="hidden"><span>Something went wrong.</span>
+  <button id="problem-reload">Reload</button><button id="problem-dismiss">Dismiss</button></div>
 
 <script>
 'use strict';
@@ -275,6 +291,34 @@ input[type=time] { font-size: 17px; padding: 10px 12px; border-radius: 10px; bor
 
 const DAY = 86400000;
 const STORE_KEY = 'homepad.v1';
+
+/* ---------- Safety net: problems log ----------
+   Any error the app hits is recorded (kept separately from the chores), a "Something went wrong · Reload" bar
+   appears, and a red dot on ⚙︎ stays until someone looks at ⚙︎ → Problems. */
+const PROBLEMS_KEY = 'homepad.problems';
+function problems() { try { return JSON.parse(localStorage.getItem(PROBLEMS_KEY) || '[]'); } catch (e) { return []; } }
+function logProblem(msg) {
+  try {
+    const list = problems();
+    list.push({ at: Date.now(), msg: String(msg).slice(0, 300), seen: false });
+    localStorage.setItem(PROBLEMS_KEY, JSON.stringify(list.slice(-30)));
+  } catch (e) { /* nowhere left to record it */ }
+  const bar = document.getElementById('problem-bar');
+  if (bar) bar.classList.remove('hidden');
+  markProblemDot();
+}
+function markProblemDot() {
+  const g = document.getElementById('gear');
+  if (g) g.classList.toggle('has-problems', problems().some(p => !p.seen));
+}
+window.addEventListener('error', e => {
+  if (!e.message || e.message === 'Script error.') return;   // ignore errors with no detail (not ours)
+  logProblem(e.message + (e.lineno ? ` (line ${e.lineno})` : ''));
+});
+window.addEventListener('unhandledrejection', e => logProblem('Unhandled: ' + ((e.reason && e.reason.message) || e.reason)));
+document.getElementById('problem-reload').addEventListener('click', () => location.reload());
+document.getElementById('problem-dismiss').addEventListener('click', () => document.getElementById('problem-bar').classList.add('hidden'));
+markProblemDot();
 const LONG_PRESS_MS = 550;
 
 /* ---------- Starter chore library: [room, [[chore, every N days], ...]] ---------- */
@@ -384,7 +428,7 @@ const LIBRARY = [
 
 /* ---------- Categories ---------- */
 const DEFAULT_CATEGORIES = [
-  { id: 'c-dust', name: 'Dusting', icon: '🪶' },
+  { id: 'c-dust', name: 'Dusting', icon: '✨' },
   { id: 'c-clean', name: 'Cleaning', icon: '🧽' },
   { id: 'c-tidy', name: 'Tidying', icon: '📦' },
   { id: 'c-floor', name: 'Floors', icon: '🧹' },
@@ -427,7 +471,27 @@ function load() {
 }
 function save() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
-  catch (e) { toast('Could not save on this device'); }
+  catch (e) { toast('Could not save on this device'); logProblem('Saving failed: ' + e.message); }
+}
+
+/* ---------- Safety net: automatic backups ----------
+   Once a day (the first time the app runs that day) a copy of the whole board is kept on this iPad: the last 7 days,
+   plus the last 3 copies taken just before an import, restore or erase. Restore any of them from Backup. */
+const SNAP_KEY = 'homepad.snapshots';
+function snapshots() { try { return JSON.parse(localStorage.getItem(SNAP_KEY) || '[]'); } catch (e) { return []; } }
+function takeSnapshot(label) {
+  try {
+    const list = snapshots();
+    list.push({ at: Date.now(), day: isoDate(Date.now()), label, data: JSON.stringify(state) });
+    const daily = list.filter(x => x.label === 'Daily').slice(-7);
+    const other = list.filter(x => x.label !== 'Daily').slice(-3);
+    localStorage.setItem(SNAP_KEY, JSON.stringify([...daily, ...other].sort((a, b) => a.at - b.at)));
+  } catch (e) { logProblem('Automatic backup failed: ' + e.message); }
+}
+function dailySnapshot() {
+  if (!state.tasks.length) return;
+  const today = isoDate(Date.now());
+  if (!snapshots().some(x => x.label === 'Daily' && x.day === today)) takeSnapshot('Daily');
 }
 let state = load();
 /* ---------- Room icons (Apple emoji: colourful, tiny, nothing to download) ---------- */
@@ -452,6 +516,8 @@ function normalize(s) {
   // Boards from before categories existed get the default set, and each chore a guess from its name
   // ('' means "no category", so a chore set that way is left alone).
   if (!Array.isArray(s.categories)) s.categories = DEFAULT_CATEGORIES.map(c => ({ ...c }));
+  // Dusting's original feather icon was hard to read from a distance: swap it for sparkles (only if it's still the feather).
+  s.categories.forEach(c => { if (c.id === 'c-dust' && c.icon === '🪶') c.icon = '✨'; });
   // Evening routine: boards from before it existed get one example to edit or delete.
   if (!Array.isArray(s.routines)) s.routines = [exampleRoutine()];
   if (!s.settings) s.settings = {};
@@ -1087,6 +1153,9 @@ function openCopy(id) {
 /* Settings (the gear) */
 function openSettings() {
   const s = state.settings;
+  // Seeing the problems clears the red dot on ⚙︎
+  try { localStorage.setItem(PROBLEMS_KEY, JSON.stringify(problems().map(p => ({ ...p, seen: true })))); } catch (e) {}
+  markProblemDot();
   const hours = sel => Array.from({ length: 24 }, (_, h) =>
     `<option value="${h}" ${h === sel ? 'selected' : ''}>${String(h).padStart(2, '0')}:00</option>`).join('');
   openSheet(`
@@ -1103,6 +1172,11 @@ function openSettings() {
     <h3>Night dimming</h3>
     <label class="check-row"><input type="checkbox" id="night-on" ${s.nightDim ? 'checked' : ''}> Dim the screen at night</label>
     <div class="row">From <select id="night-from">${hours(s.nightFrom)}</select> to <select id="night-to">${hours(s.nightTo)}</select></div>
+    ${problems().length ? `<h3>Problems</h3>
+      <p class="muted small">Errors the app ran into. If anything here looks recent, send it to whoever looks after HomePad.</p>
+      <ul class="log">${problems().slice().reverse().slice(0, 10).map(p =>
+        `<li>${esc(fmtDate(p.at) + ', ' + new Date(p.at).toLocaleTimeString('en-IE', { hour: '2-digit', minute: '2-digit' }))}<br><code>${esc(p.msg)}</code></li>`).join('')}</ul>
+      <div class="row"><button class="btn" data-action="problems-copy">Copy</button><button class="btn" data-action="problems-clear">Clear</button></div>` : ''}
     <h3>Start over</h3>
     <button class="btn danger" data-action="reset">Erase everything</button>
     <p class="muted small" style="margin-top:16px">Tap a tile when a job is done. Press and hold a tile to see its history, edit, pause or delete it. Everything is saved on this iPad only.</p>
@@ -1220,8 +1294,18 @@ function openIconPicker(id, kind) {
 
 /* Backup */
 function openBackup() {
+  const snaps = snapshots().slice().reverse().map(x => {
+    let n = '?';
+    try { n = JSON.parse(x.data).tasks.length; } catch (e) {}
+    const when = fmtDate(x.at) + ', ' + new Date(x.at).toLocaleTimeString('en-IE', { hour: '2-digit', minute: '2-digit' });
+    return `<li style="display:flex; align-items:center; gap:10px"><span class="grow">${esc(when)} <span class="muted">· ${esc(x.label)} · ${n} chores</span></span>
+      <button class="btn small-btn" data-action="snap-restore" data-at="${x.at}">Restore</button></li>`;
+  }).join('');
   openSheet(`
     <div class="sheet-head"><h2>Backup &amp; restore</h2>${closeBtn}</div>
+    <h3>Automatic backups</h3>
+    <p class="muted">Kept on this iPad: one a day for the last week, plus a copy just before any import, restore or erase.</p>
+    <ul class="log">${snaps || '<li class="muted">The first one is taken today.</li>'}</ul>
     <h3>Back up</h3>
     <p class="muted">Saves all your chores, rooms and history to a file. AirDrop it to your phone, Save to Files, or email it.</p>
     <div class="row"><button class="btn primary" data-action="share-backup">Share backup…</button>
@@ -1274,6 +1358,7 @@ async function shareBackup() {
 }
 // Adds chores that aren't already here (same room name + chore name). Existing chores are untouched.
 function importChores(incoming) {
+  takeSnapshot('Before import');
   let added = 0, skipped = 0;
   incoming.tasks.forEach(t => {
     const src = incoming.rooms.find(r => r.id === t.roomId) || { name: 'Other' };
@@ -1301,6 +1386,7 @@ function importChores(incoming) {
 }
 async function restoreFrom(incoming) {
   if (!(await ask('Replace all chores on this iPad with the backup?', 'Replace'))) return;
+  takeSnapshot('Before restore');
   state = incoming; save(); closeSheet(); render(); toast('Backup restored');
 }
 function handleBackupText(text, mode) {
@@ -1409,6 +1495,19 @@ const actions = {
     isCat ? openCategories() : openRooms();
   },
   'categories': openCategories,
+  'problems-clear': () => { try { localStorage.removeItem(PROBLEMS_KEY); } catch (e) {} markProblemDot(); openSettings(); },
+  'problems-copy': async () => {
+    const text = problems().map(p => new Date(p.at).toISOString() + '  ' + p.msg).join('\n');
+    try { await navigator.clipboard.writeText(text); toast('Problems copied'); } catch (e) { toast("Couldn't copy"); }
+  },
+  'snap-restore': async b => {
+    const snap = snapshots().find(x => String(x.at) === b.dataset.at);
+    const incoming = snap && parseBackup(snap.data);
+    if (!incoming) { toast("That backup couldn't be read"); return; }
+    if (!(await ask(`Put the board back to how it was on ${fmtDate(snap.at)}? Anything done since then will be undone.`, 'Restore'))) return;
+    takeSnapshot('Before restore');
+    state = incoming; save(); closeSheet(); render(); toast('Restored to ' + fmtDate(snap.at));
+  },
   'routines': openRoutines,
   'routine-edit': b => openRoutineEdit(b.dataset.id),
   'r-icon': b => {
@@ -1482,7 +1581,8 @@ const actions = {
   'paste-import': () => handleBackupText($('#paste-in').value, 'import'),
   'paste-restore': () => handleBackupText($('#paste-in').value, 'restore'),
   'reset': async () => {
-    if (!(await ask('Erase every chore and room on this iPad? This cannot be undone.', 'Erase'))) return;
+    if (!(await ask('Erase every chore and room on this iPad? (A copy is kept under Backup → Automatic backups.)', 'Erase'))) return;
+    takeSnapshot('Before erase');
     state = freshState(); save(); closeSheet(); render(); openLibrary(true);
   },
 };
@@ -1545,6 +1645,7 @@ setInterval(() => checkForUpdate(false), 6 * 3600000);       // and every 6 hour
 /* ---------- Clock ---------- */
 function tick() {
   applyNight();
+  dailySnapshot();
   if (pendingUpdate && idle()) { applyUpdate(pendingUpdate); return; }
   if (press || frozen) { renderHeader(Date.now()); return; }
   render();
@@ -1558,6 +1659,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) tick
 
 render();
 applyNight();
+dailySnapshot();
 if (firstRun) openLibrary(true);
 </script>
 </body>

@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="HomePad">
 <!-- Bump this whenever you upload a new version, so the iPad knows to update itself. -->
-<meta name="app-version" content="2026-12-07.5">
+<meta name="app-version" content="2026-12-07.7">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>HomePad</title>
 <style>
@@ -1639,6 +1639,18 @@ function applyUpdate(latest) {
   setTimeout(() => location.reload(), 700);
 }
 function idle() { return !backdrop.classList.contains('open') && !press && !selecting && Date.now() - lastTouch > 120000; }
+// After 30 seconds untouched, glide back to the top so a passer-by sees the most urgent chores, not just green.
+// After 30 minutes untouched, also go back to Everything / All jobs so a forgotten filter doesn't hide chores.
+// (Evening routine banners show whatever the filters are.)
+const BACK_TO_TOP_MS = 30000, CLEAR_FILTERS_MS = 30 * 60000;
+setInterval(() => {
+  if (backdrop.classList.contains('open') || selecting || press) return;
+  const quiet = Date.now() - lastTouch;
+  if (quiet >= CLEAR_FILTERS_MS && (filter !== 'all' || catFilter !== 'all')) {
+    filter = 'all'; catFilter = 'all'; frozen = null; render();
+  }
+  if (quiet >= BACK_TO_TOP_MS && grid.scrollTop > 0) grid.scrollTo({ top: 0, behavior: 'smooth' });
+}, 5000);
 setTimeout(() => checkForUpdate(false), 60000);              // shortly after opening
 setInterval(() => checkForUpdate(false), 6 * 3600000);       // and every 6 hours
 

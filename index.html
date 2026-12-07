@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="HomePad">
 <!-- Bump this whenever you upload a new version, so the iPad knows to update itself. -->
-<meta name="app-version" content="2026-12-07.2">
+<meta name="app-version" content="2026-12-07.3">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>HomePad</title>
 <style>
@@ -197,8 +197,8 @@ input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); f
   -webkit-touch-callout: none; box-shadow: 0 6px 20px rgba(0,0,0,0.12); }
 .routine.due { background: hsl(30 88% 50%); }
 .routine.urgent { background: hsl(0 75% 50%); animation: urgent-pulse 2.4s ease-in-out infinite; }
-@keyframes urgent-pulse { 0%, 100% { background: hsl(0 75% 50%); box-shadow: 0 6px 20px rgba(200,30,30,0.25); }
-  50% { background: hsl(0 85% 40%); box-shadow: 0 6px 34px rgba(200,30,30,0.55); } }
+@keyframes urgent-pulse { 0%, 100% { background: hsl(0 78% 50%); box-shadow: 0 6px 24px rgba(220,30,30,0.45); }
+  50% { background: hsl(0 85% 24%); box-shadow: 0 6px 12px rgba(120,10,10,0.2); } }
 @media (prefers-reduced-motion: reduce) { .routine.urgent { animation: none; } }
 .routine .r-icon { font-size: 34px; line-height: 1; }
 .routine .r-text { flex: 1; }
@@ -1549,7 +1549,11 @@ function tick() {
   if (press || frozen) { renderHeader(Date.now()); return; }
   render();
 }
-setInterval(tick, 30000);
+// Tick just after each minute starts, so the clock and the banners change right on the minute.
+// Every tick reads the iPad's own clock, so it can't drift.
+(function scheduleTick() {
+  setTimeout(() => { tick(); scheduleTick(); }, 60000 - (Date.now() % 60000) + 200);
+})();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
 
 render();

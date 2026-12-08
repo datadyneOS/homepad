@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="HomePad">
 <!-- Bump this whenever you upload a new version, so the iPad knows to update itself. -->
-<meta name="app-version" content="2026-12-07.7">
+<meta name="app-version" content="2026-12-08.1">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>HomePad</title>
 <style>
@@ -97,6 +97,17 @@ main { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 4p
 .tile.due { background: hsl(var(--h) 80% 91%); border-color: hsl(var(--h) 60% 75%); }
 .tile.late { background: hsl(0 78% 86%); border-color: hsl(0 60% 66%); }
 .tile.paused { background: var(--card); border-style: dashed; border-color: var(--line); opacity: 0.6; }
+.tile.done-today { background: hsl(140 45% 91%); border-color: hsl(140 40% 72%); }
+.tile.done-today::before { content: "✓"; position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none;
+  font-size: 84px; font-weight: 800; line-height: 1; color: hsl(140 60% 35% / 0.32); }
+.tiles.m .tile.done-today::before { font-size: 64px; }
+.tiles.s .tile.done-today::before { font-size: 50px; }
+.tile.done-today .tile-due { color: hsl(140 55% 30%); }
+@media (prefers-color-scheme: dark) {
+  .tile.done-today { background: hsl(140 30% 17%); border-color: hsl(140 30% 30%); }
+  .tile.done-today::before { color: hsl(140 55% 60% / 0.35); }
+  .tile.done-today .tile-due { color: hsl(140 50% 70%); }
+}
 .tile.just-done::after { content: "✓"; position: absolute; inset: 0; display: grid; place-items: center;
   font-size: 56px; font-weight: 700; color: #fff; background: hsl(140 55% 40% / 0.92); animation: done 1.8s ease forwards; }
 .tiles.m .tile { min-height: 100px; padding: 12px 14px 17px; border-radius: 16px; }
@@ -235,6 +246,7 @@ input[type=time] { font-size: 17px; padding: 10px 12px; border-radius: 10px; bor
   <div class="spacer"></div>
   <div class="summary" id="summary"></div>
   <div class="clock" id="clock"></div>
+  <button class="pill-btn hidden" id="undo-btn">↶ Undo</button>
   <button class="pill-btn" id="select-btn">Select</button>
   <button class="icon-btn" id="gear" aria-label="Settings">⚙︎</button>
 </header>
@@ -645,9 +657,25 @@ let frozen = null;   // keeps tile order still for a moment after a tap, so the 
 // Order: grouped by colour (red, then orange, then green, then paused); within each group, soonest due first
 // (so the most overdue red chore is at the very top).
 const COLOUR_GROUP = { late: 3, overdue: 3, soon: 2, ok: 1, paused: 0 };
+// The board's "day" runs from 3am to 3am. Chores ticked during the day stay where they were (with a big tick)
+// and only move to their new places at 3am.
+const DAY_RESET_HOUR = 3;
+function dayStart(now) {
+  const d = new Date(now);
+  if (d.getHours() < DAY_RESET_HOUR) d.setDate(d.getDate() - 1);
+  d.setHours(DAY_RESET_HOUR, 0, 0, 0);
+  return d.getTime();
+}
+const dayKey = now => isoDate(dayStart(now));
+const doneToday = (t, now) => t.history.length > 0 && t.history[t.history.length - 1] >= dayStart(now);
+function sortKey(t, now) {
+  if (doneToday(t, now) && t.slot && t.slot.day === dayKey(now)) return [t.slot.group, t.slot.due];
+  return [COLOUR_GROUP[stage(t, now)], dueAt(t)];
+}
 function byUrgency(now) {
-  return (a, b) => (COLOUR_GROUP[stage(b, now)] - COLOUR_GROUP[stage(a, now)])
-    || (dueAt(a) - dueAt(b)) || a.name.localeCompare(b.name);
+  const keys = new Map();
+  const key = t => { if (!keys.has(t.id)) keys.set(t.id, sortKey(t, now)); return keys.get(t.id); };
+  return (a, b) => (key(b)[0] - key(a)[0]) || (key(a)[1] - key(b)[1]) || a.name.localeCompare(b.name);
 }
 function renderHeader(now) {
   const d = new Date(now);
@@ -698,8 +726,10 @@ function tileHTML(t, now, size) {
   const h = STAGE_HUE[st];
   const cls = ['tile', { paused: 'paused', late: 'late', overdue: 'due', soon: 'soon', ok: 'ok' }[st]];
   if (selecting && selected.has(t.id)) cls.push('selected');
+  const ticked = !t.paused && doneToday(t, now);
+  if (ticked) cls.push('done-today');
   const showRoom = filter === 'all';
-  const due = t.paused ? 'Paused' : dueText(t, now);
+  const due = t.paused ? 'Paused' : ticked ? '✓ Done today' : dueText(t, now);
   const compact = size === 's';   // compact: smaller text, no "how often"
   return `<div class="${cls.join(' ')}" data-id="${t.id}" style="--h:${h}" role="button">
     ${showRoom ? `<div class="tile-room">${roomIcon(room(t.roomId))}${esc(roomName(t.roomId))}</div>` : ''}
@@ -751,10 +781,11 @@ $('#routines').addEventListener('click', e => {
   if (!r) return;
   const key = isoDate(eveningOf(Date.now()).getTime());
   const field = skip ? 'skip' : 'done';
-  const before = r[field];
+  const what = (skip ? 'Skipped tonight: ' : 'Done: ') + r.name;
+  recordUndo(what);
   r[field] = key;
   save(); render();
-  toast((skip ? 'Skipped tonight: ' : 'Done: ') + r.name, 'Undo', () => { r[field] = before; save(); render(); });
+  toast(what, 'Undo', undoLast);
 });
 
 function render() {
@@ -818,16 +849,45 @@ grid.addEventListener('pointerup', () => {
   if (p.long) return;
   const t = task(p.id);
   if (selecting) { toggleSelected(p.id); return; }
-  if (t && t.paused) openTask(p.id); else markDone(p.id);
+  if (t && t.paused) openTask(p.id);
+  else if (t && doneToday(t, Date.now())) untick(p.id);
+  else markDone(p.id);
 });
 grid.addEventListener('pointercancel', cancelPress);
 grid.addEventListener('contextmenu', e => e.preventDefault());
 
+/* ---------- Undo, several steps back ----------
+   Before each action on the board, a copy of the chores and evening jobs is kept (the last 30, until the app reloads).
+   The ↶ Undo button (and the Undo on each message) steps back one action at a time. */
+const undoStack = [];
+const label = t => `${t.name} (${roomName(t.roomId)})`;
+function recordUndo(what) {
+  undoStack.push({ what, tasks: JSON.stringify(state.tasks), routines: JSON.stringify(state.routines) });
+  if (undoStack.length > 30) undoStack.shift();
+  updateUndoBtn();
+}
+function clearUndo() { undoStack.length = 0; updateUndoBtn(); }
+function undoLast() {
+  const u = undoStack.pop();
+  if (!u) { toast('Nothing to undo'); return; }
+  state.tasks = JSON.parse(u.tasks);
+  state.routines = JSON.parse(u.routines);
+  save(); render(); updateUndoBtn();
+  toast('Undid: ' + u.what);
+}
+function updateUndoBtn() { $('#undo-btn').classList.toggle('hidden', !undoStack.length); }
+$('#undo-btn').addEventListener('click', undoLast);
+
 function markDone(id, when) {
   const t = task(id);
   if (!t) return;
-  const before = { lastDone: t.lastDone, history: t.history.slice(), push: t.push || 0 };
-  const ts = when || Date.now();
+  const now = Date.now();
+  recordUndo('Done: ' + label(t));
+  // Remember where it sits on the board so it stays put, ticked, until the 3am reset.
+  if (!(doneToday(t, now) && t.slot && t.slot.day === dayKey(now))) {
+    t.slot = { day: dayKey(now), group: COLOUR_GROUP[stage(t, now)], due: dueAt(t) };
+  }
+  const ts = when || now;
   t.history.push(ts);
   t.history.sort((a, b) => a - b);
   if (t.history.length > 30) t.history.shift();
@@ -835,18 +895,24 @@ function markDone(id, when) {
   recompute(t);
   t.push = 0;
   save();
-  const tilesNow = [...grid.querySelectorAll('.tile')];
-  frozen = { ids: tilesNow.map(el => el.dataset.id),
-             sizes: new Map(tilesNow.map(el => [el.dataset.id, el.closest('.tiles').dataset.size])),
-             until: Date.now() + 2500 };
   render();
   const el = grid.querySelector(`[data-id="${id}"]`);
   if (el && !when) el.classList.add('just-done');
-  setTimeout(function resort() { if (press) { setTimeout(resort, 500); return; } render(); }, 2600);
-  toast('Done: ' + t.name, 'Undo', () => {
-    t.history = before.history; t.push = before.push; recompute(t);
-    save(); frozen = null; render();
-  });
+  toast('Done: ' + label(t), 'Undo', undoLast);
+}
+// Tapping a chore that's already ticked today unticks it (for "oops, wrong room").
+function untick(id) {
+  const t = task(id);
+  if (!t) return;
+  const start = dayStart(Date.now());
+  let i = t.history.length - 1;
+  while (i >= 0 && t.history[i] < start) i--;
+  if (i < 0) return;
+  recordUndo('Unticked: ' + label(t));
+  t.history.splice(i, 1);
+  recompute(t);
+  save(); render();
+  toast('Unticked: ' + label(t), 'Undo', undoLast);
 }
 
 /* ---------- Select several chores and push them back ---------- */
@@ -880,15 +946,13 @@ function updateSelCount() {
 function pushBack(ids, days) {
   const list = ids.map(task).filter(t => t && !t.paused);
   if (!list.length) return;
-  const before = list.map(t => [t, t.push || 0]);
+  const n = list.length;
+  const what = `Pushed back ${n === 1 ? label(list[0]) : n + ' chores'} by ${span(days)}`;
+  recordUndo(what);
   list.forEach(t => { t.push = (t.push || 0) + days; });
   save();
   if (selecting) setSelecting(false); else render();
-  const n = list.length;
-  toast(`Pushed back ${n === 1 ? list[0].name : n + ' chores'} by ${span(days)}`, 'Undo', () => {
-    before.forEach(([t, p]) => { t.push = p; });
-    save(); render();
-  });
+  toast(what, 'Undo', undoLast);
 }
 // Gives a pile of chores new due dates spread across the next `days` days:
 // most overdue first, a few per day (fewer on days that are already busy), and frequent jobs with the same
@@ -916,7 +980,8 @@ function spreadOut(ids, days) {
     const d = Math.max(0, dayOf(t));
     if (d < days) busy[d]++;
   });
-  const before = list.map(t => [t, t.push || 0]);
+  const what = `Spread ${list.length} chore${list.length === 1 ? '' : 's'} over the next ${days === 7 ? 'week' : span(days)}`;
+  recordUndo(what);
   ordered.forEach(unit => {
     const lo = Math.max(0, Math.max(...unit.map(dayOf)));
     const hi = Math.min(days - 1, Math.min(...unit.map(t => t.every)) - 1);
@@ -928,10 +993,7 @@ function spreadOut(ids, days) {
   });
   save();
   if (selecting) setSelecting(false); else render();
-  toast(`Spread ${list.length} chore${list.length === 1 ? '' : 's'} over the next ${days === 7 ? 'week' : span(days)}`, 'Undo', () => {
-    before.forEach(([t, p]) => { t.push = p; });
-    save(); render();
-  });
+  toast(what, 'Undo', undoLast);
 }
 $('#select-btn').addEventListener('click', () => setSelecting(!selecting));
 $('#selbar').addEventListener('click', e => {
@@ -1068,7 +1130,8 @@ function openTask(id) {
   openSheet(`
     <div class="sheet-head"><div><h2>${esc(t.name)}</h2><div class="muted">${roomIcon(room(t.roomId))}${esc(roomName(t.roomId))}${category(t.cat) ? ` · ${catIcon(category(t.cat))}${esc(category(t.cat).name)}` : ''} · ${everyText(t.every)}</div></div>${closeBtn}</div>
     <div class="status-line"><span class="dot" style="--h:${STAGE_HUE[stage(t, now)]}"></span>${t.paused ? 'Paused' : dueText(t, now)}
-      ${!t.paused && t.push ? `<span class="pushed">· pushed back ${span(t.push)}</span>` : ''}</div>
+      ${!t.paused && t.push ? `<span class="pushed">· pushed back ${span(t.push)}</span>` : ''}
+      ${!t.paused && doneToday(t, now) ? '<span class="pushed">· ✓ done today (tap the tile to untick)</span>' : ''}</div>
     <div class="row">
       <button class="btn primary" data-action="done">✓ Mark done now</button>
       <button class="btn" data-action="show-date">Done on another day…</button>
@@ -1359,6 +1422,7 @@ async function shareBackup() {
 // Adds chores that aren't already here (same room name + chore name). Existing chores are untouched.
 function importChores(incoming) {
   takeSnapshot('Before import');
+  recordUndo('Import');
   let added = 0, skipped = 0;
   incoming.tasks.forEach(t => {
     const src = incoming.rooms.find(r => r.id === t.roomId) || { name: 'Other' };
@@ -1387,7 +1451,7 @@ function importChores(incoming) {
 async function restoreFrom(incoming) {
   if (!(await ask('Replace all chores on this iPad with the backup?', 'Replace'))) return;
   takeSnapshot('Before restore');
-  state = incoming; save(); closeSheet(); render(); toast('Backup restored');
+  state = incoming; clearUndo(); save(); closeSheet(); render(); toast('Backup restored');
 }
 function handleBackupText(text, mode) {
   const incoming = parseBackup(text);
@@ -1410,7 +1474,7 @@ const actions = {
   'edit': () => openEdit(ctx.id),
   'copy-open': () => openCopy(ctx.id),
   'push-one': b => { const id = ctx.id; closeSheet(); pushBack([id], +b.dataset.days); },
-  'push-reset': () => { const t = task(ctx.id); t.push = 0; save(); render(); openTask(t.id); toast('Back to its normal due date'); },
+  'push-reset': () => { const t = task(ctx.id); recordUndo('Undo push-back: ' + label(t)); t.push = 0; save(); render(); openTask(t.id); toast('Back to its normal due date'); },
   'copy-all': () => {
     const boxes = [...sheet.querySelectorAll('input[data-copy-room]:not(:disabled)')];
     const anyOff = boxes.some(x => !x.checked);
@@ -1421,6 +1485,7 @@ const actions = {
     const choice = $('#c-start').value;
     const picked = [...sheet.querySelectorAll('input[data-copy-room]:checked:not(:disabled)')].map(x => x.dataset.copyRoom);
     if (!picked.length) { toast('Tick at least one room'); return; }
+    recordUndo(`Copied ${t.name} to ${picked.length} room${picked.length === 1 ? '' : 's'}`);
     picked.forEach(roomId => addTask(roomId, t.name, t.every, startFor(choice, t.every), t.cat));
     save(); closeSheet(); render();
     toast(`Copied to ${picked.length} room${picked.length === 1 ? '' : 's'}`);
@@ -1428,6 +1493,7 @@ const actions = {
   'hist-del': async b => {
     const t = task(ctx.id), ts = +b.dataset.ts;
     if (!(await ask(`Remove the record for ${fmtDate(ts)}?`, 'Remove'))) return;
+    recordUndo(`Removed ${fmtDate(ts)} record: ${label(t)}`);
     const i = t.history.indexOf(ts);
     if (i >= 0) t.history.splice(i, 1);
     recompute(t); save(); render(); openTask(t.id);
@@ -1435,14 +1501,16 @@ const actions = {
   },
   'pause': () => {
     const t = task(ctx.id);
+    recordUndo((t.paused ? 'Resumed: ' : 'Paused: ') + label(t));
     t.paused = !t.paused; save(); closeSheet(); render();
     toast(t.paused ? 'Paused: ' + t.name : 'Resumed: ' + t.name);
   },
   'delete': async () => {
     const t = task(ctx.id);
     if (!(await ask(`Delete "${t.name}"?`, 'Delete'))) return;
+    recordUndo('Deleted: ' + label(t));
     state.tasks = state.tasks.filter(x => x.id !== t.id);
-    save(); closeSheet(); render(); toast('Deleted: ' + t.name);
+    save(); closeSheet(); render(); toast('Deleted: ' + t.name, 'Undo', undoLast);
   },
   'save-task': () => {
     const name = $('#f-name').value.trim();
@@ -1458,6 +1526,7 @@ const actions = {
     let cat = $('#f-cat').value;
     if (cat === '__auto') cat = guessCategory(name, state.categories);
     const editing = !!ctx.id;
+    recordUndo((editing ? 'Edited: ' : 'Added: ') + name);
     if (editing) {
       Object.assign(task(ctx.id), { name, every, roomId, cat });
     } else {
@@ -1506,7 +1575,7 @@ const actions = {
     if (!incoming) { toast("That backup couldn't be read"); return; }
     if (!(await ask(`Put the board back to how it was on ${fmtDate(snap.at)}? Anything done since then will be undone.`, 'Restore'))) return;
     takeSnapshot('Before restore');
-    state = incoming; save(); closeSheet(); render(); toast('Restored to ' + fmtDate(snap.at));
+    state = incoming; clearUndo(); save(); closeSheet(); render(); toast('Restored to ' + fmtDate(snap.at));
   },
   'routines': openRoutines,
   'routine-edit': b => openRoutineEdit(b.dataset.id),
@@ -1542,7 +1611,7 @@ const actions = {
     if (!(await ask(n ? `Delete the "${c.name}" category? Its ${n} chore${n === 1 ? '' : 's'} will stay, under "Other".` : `Delete the "${c.name}" category?`, 'Delete'))) return;
     state.tasks.forEach(t => { if (t.cat === c.id) t.cat = ''; });
     state.categories = state.categories.filter(x => x.id !== c.id);
-    save(); render(); openCategories();
+    clearUndo(); save(); render(); openCategories();
   },
   'cat-add': () => {
     const v = $('#new-cat').value.trim();
@@ -1560,7 +1629,7 @@ const actions = {
     if (!(await ask(n ? `Delete "${r.name}" and its ${n} chore${n === 1 ? '' : 's'}?` : `Delete "${r.name}"?`, 'Delete'))) return;
     state.tasks = state.tasks.filter(t => t.roomId !== r.id);
     state.rooms = state.rooms.filter(x => x.id !== r.id);
-    save(); render(); openRooms();
+    clearUndo(); save(); render(); openRooms();
   },
   'room-add': () => {
     const v = $('#new-room').value.trim();
@@ -1583,7 +1652,7 @@ const actions = {
   'reset': async () => {
     if (!(await ask('Erase every chore and room on this iPad? (A copy is kept under Backup → Automatic backups.)', 'Erase'))) return;
     takeSnapshot('Before erase');
-    state = freshState(); save(); closeSheet(); render(); openLibrary(true);
+    state = freshState(); clearUndo(); save(); closeSheet(); render(); openLibrary(true);
   },
 };
 

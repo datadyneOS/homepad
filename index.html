@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="HomePad">
 <!-- Bump this whenever you upload a new version, so the iPad knows to update itself. -->
-<meta name="app-version" content="2026-12-08.1">
+<meta name="app-version" content="2026-12-08.2">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>HomePad</title>
 <style>
@@ -97,16 +97,21 @@ main { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 4p
 .tile.due { background: hsl(var(--h) 80% 91%); border-color: hsl(var(--h) 60% 75%); }
 .tile.late { background: hsl(0 78% 86%); border-color: hsl(0 60% 66%); }
 .tile.paused { background: var(--card); border-style: dashed; border-color: var(--line); opacity: 0.6; }
-.tile.done-today { background: hsl(140 45% 91%); border-color: hsl(140 40% 72%); }
+/* Ticked today: faded into the background, grey with a hint of the colour it was (--h) when it was ticked */
+.tile.done-today { background: hsl(var(--h) 14% 84%); border-color: hsl(var(--h) 10% 74%); box-shadow: none; }
+.tile.done-today .tile-room, .tile.done-today .tile-name, .tile.done-today .tile-foot { color: hsl(var(--h) 6% 42%); }
+.tile.done-today .bar { background: hsl(var(--h) 8% 78%); }
+.tile.done-today .bar i { background: hsl(var(--h) 8% 62%); }
 .tile.done-today::before { content: "✓"; position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none;
-  font-size: 84px; font-weight: 800; line-height: 1; color: hsl(140 60% 35% / 0.32); }
+  font-size: 84px; font-weight: 800; line-height: 1; color: hsl(140 35% 32% / 0.45); }
 .tiles.m .tile.done-today::before { font-size: 64px; }
 .tiles.s .tile.done-today::before { font-size: 50px; }
-.tile.done-today .tile-due { color: hsl(140 55% 30%); }
 @media (prefers-color-scheme: dark) {
-  .tile.done-today { background: hsl(140 30% 17%); border-color: hsl(140 30% 30%); }
-  .tile.done-today::before { color: hsl(140 55% 60% / 0.35); }
-  .tile.done-today .tile-due { color: hsl(140 50% 70%); }
+  .tile.done-today { background: hsl(var(--h) 8% 16%); border-color: hsl(var(--h) 8% 24%); }
+  .tile.done-today .tile-room, .tile.done-today .tile-name, .tile.done-today .tile-foot { color: hsl(var(--h) 6% 55%); }
+  .tile.done-today::before { color: hsl(140 35% 60% / 0.4); }
+  .tile.done-today .bar { background: hsl(var(--h) 6% 22%); }
+  .tile.done-today .bar i { background: hsl(var(--h) 8% 36%); }
 }
 .tile.just-done::after { content: "✓"; position: absolute; inset: 0; display: grid; place-items: center;
   font-size: 56px; font-weight: 700; color: #fff; background: hsl(140 55% 40% / 0.92); animation: done 1.8s ease forwards; }
@@ -728,10 +733,12 @@ function tileHTML(t, now, size) {
   if (selecting && selected.has(t.id)) cls.push('selected');
   const ticked = !t.paused && doneToday(t, now);
   if (ticked) cls.push('done-today');
+  // A ticked tile keeps a hint of the colour it had when it was ticked (red, orange or green).
+  const tint = ticked && t.slot && t.slot.day === dayKey(now) ? { 3: 0, 2: 30, 1: 140, 0: 220 }[t.slot.group] : null;
   const showRoom = filter === 'all';
   const due = t.paused ? 'Paused' : ticked ? '✓ Done today' : dueText(t, now);
   const compact = size === 's';   // compact: smaller text, no "how often"
-  return `<div class="${cls.join(' ')}" data-id="${t.id}" style="--h:${h}" role="button">
+  return `<div class="${cls.join(' ')}" data-id="${t.id}" style="--h:${tint !== null && tint !== undefined ? tint : h}" role="button">
     ${showRoom ? `<div class="tile-room">${roomIcon(room(t.roomId))}${esc(roomName(t.roomId))}</div>` : ''}
     ${selecting && !t.paused ? '<span class="sel-mark">✓</span>' : ''}
     <div class="tile-name">${esc(t.name)}</div>

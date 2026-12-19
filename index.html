@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="HomePad">
 <!-- Bump this whenever you upload a new version, so the iPad knows to update itself. -->
-<meta name="app-version" content="2026-12-08.2">
+<meta name="app-version" content="2026-12-19.1">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>HomePad</title>
 <style>
@@ -44,6 +44,8 @@ header { display: flex; align-items: center; gap: 16px; padding: 18px 24px 8px; 
 .icon-btn { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--card);
   font-size: 20px; display: grid; place-items: center; padding: 0; flex: none; }
 
+.undo-ico { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round;
+  vertical-align: -3px; margin-right: 6px; }
 .pill-btn { height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); font-weight: 600; font-size: 15px; }
 body.selecting .pill-btn { background: var(--fg); color: var(--bg); border-color: var(--fg); }
 
@@ -54,8 +56,8 @@ body.selecting .pill-btn { background: var(--fg); color: var(--bg); border-color
 .sel-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .sel-row .spacer { flex: 1; }
 #push-n { width: 80px; }
-body.selecting main { padding-bottom: 230px; }
-body.selecting { --toast-lift: 205px; }
+body.selecting main { padding-bottom: 290px; }
+body.selecting { --toast-lift: 262px; }
 .sel-mark { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; border-radius: 50%; border: 2px solid hsl(var(--h) 30% 55%);
   background: rgba(255,255,255,0.7); display: grid; place-items: center; font-size: 15px; font-weight: 800; color: transparent; }
 .tile.selected { outline: 3px solid var(--accent); outline-offset: -3px; }
@@ -251,7 +253,7 @@ input[type=time] { font-size: 17px; padding: 10px 12px; border-radius: 10px; bor
   <div class="spacer"></div>
   <div class="summary" id="summary"></div>
   <div class="clock" id="clock"></div>
-  <button class="pill-btn hidden" id="undo-btn">↶ Undo</button>
+  <button class="pill-btn hidden" id="undo-btn"><svg class="undo-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>Undo</button>
   <button class="pill-btn" id="select-btn">Select</button>
   <button class="icon-btn" id="gear" aria-label="Settings">⚙︎</button>
 </header>
@@ -268,6 +270,14 @@ input[type=time] { font-size: 17px; padding: 10px 12px; border-radius: 10px; bor
     <button class="btn small-btn" data-sel="clear">Clear</button>
     <span class="spacer"></span>
     <button class="btn small-btn" data-sel="exit">Cancel</button>
+  </div>
+  <div class="sel-row">
+    <span class="muted">Mark done</span>
+    <button class="btn" data-done="today">Today</button>
+    <button class="btn" data-done="yesterday">Yesterday</button>
+    <span class="muted">or on</span>
+    <input type="date" id="done-on" aria-label="Date they were done">
+    <button class="btn" data-done="date">Mark done</button>
   </div>
   <div class="sel-row">
     <span class="muted">Push back by</span>
@@ -865,7 +875,7 @@ grid.addEventListener('contextmenu', e => e.preventDefault());
 
 /* ---------- Undo, several steps back ----------
    Before each action on the board, a copy of the chores and evening jobs is kept (the last 30, until the app reloads).
-   The ↶ Undo button (and the Undo on each message) steps back one action at a time. */
+   The Undo button at the top (and the Undo on each message) steps back one action at a time. */
 const undoStack = [];
 const label = t => `${t.name} (${roomName(t.roomId)})`;
 function recordUndo(what) {
@@ -885,22 +895,25 @@ function undoLast() {
 function updateUndoBtn() { $('#undo-btn').classList.toggle('hidden', !undoStack.length); }
 $('#undo-btn').addEventListener('click', undoLast);
 
-function markDone(id, when) {
-  const t = task(id);
-  if (!t) return;
-  const now = Date.now();
-  recordUndo('Done: ' + label(t));
+// Records one "done" for a chore at time `ts` (no saving, drawing or undo: callers do that).
+function applyDone(t, ts, now) {
   // Remember where it sits on the board so it stays put, ticked, until the 3am reset.
   if (!(doneToday(t, now) && t.slot && t.slot.day === dayKey(now))) {
     t.slot = { day: dayKey(now), group: COLOUR_GROUP[stage(t, now)], due: dueAt(t) };
   }
-  const ts = when || now;
   t.history.push(ts);
   t.history.sort((a, b) => a - b);
   if (t.history.length > 30) t.history.shift();
   // A real record always beats the estimate a chore was created with, even if it's older.
   recompute(t);
   t.push = 0;
+}
+function markDone(id, when) {
+  const t = task(id);
+  if (!t) return;
+  const now = Date.now();
+  recordUndo('Done: ' + label(t));
+  applyDone(t, when || now, now);
   save();
   render();
   const el = grid.querySelector(`[data-id="${id}"]`);
@@ -927,6 +940,9 @@ let selecting = false;
 const selected = new Set();
 function setSelecting(on) {
   selecting = on;
+  const picker = $('#done-on');
+  picker.max = isoDate(Date.now());
+  if (on) picker.value = isoDate(Date.now() - DAY);
   selected.clear();
   document.body.classList.toggle('selecting', on);
   $('#selbar').classList.toggle('hidden', !on);
@@ -1017,6 +1033,30 @@ $('#selbar').addEventListener('click', e => {
     state.tasks.filter(t => !t.paused && visible(t) && stage(t, now) !== 'ok')
       .forEach(t => selected.add(t.id));
     updateSelCount(); return render();
+  }
+  if (b.dataset.done) {
+    if (!selected.size) { toast('Tap the chores you did first'); return; }
+    let ts, when;
+    if (b.dataset.done === 'today') { ts = now; when = 'today'; }
+    else if (b.dataset.done === 'yesterday') {
+      const d = new Date(now); d.setDate(d.getDate() - 1); d.setHours(12, 0, 0, 0);
+      ts = d.getTime(); when = 'yesterday';
+    } else {
+      const v = $('#done-on').value;
+      if (!v) { $('#done-on').focus(); toast('Pick the date they were done'); return; }
+      const [y, m, d] = v.split('-').map(Number);
+      ts = Math.min(new Date(y, m - 1, d, 12).getTime(), now);
+      when = startOfDay(ts) === startOfDay(now) ? 'today' : 'on ' + fmtDate(ts);
+    }
+    const list = [...selected].map(task).filter(t => t && !t.paused);
+    if (!list.length) return;
+    const what = `Marked ${list.length === 1 ? label(list[0]) : list.length + ' chores'} done ${when}`;
+    recordUndo(what);
+    list.forEach(t => applyDone(t, ts, now));
+    save();
+    setSelecting(false);
+    toast(what, 'Undo', undoLast);
+    return;
   }
   if (b.dataset.spread) {
     if (!selected.size) { toast('Tap the chores you want to spread out first, or Select orange & red'); return; }

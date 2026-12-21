@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="HomePad">
 <!-- Bump this whenever you upload a new version, so the iPad knows to update itself. -->
-<meta name="app-version" content="2026-12-19.1">
+<meta name="app-version" content="2026-12-21.1">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>HomePad</title>
 <style>
@@ -1218,8 +1218,12 @@ function openEdit(id) {
   openSheet(`
     <div class="sheet-head"><h2>${t ? 'Edit chore' : 'Add a chore'}</h2>${closeBtn}</div>
     <label class="field">What needs doing?<input type="text" id="f-name" value="${t ? esc(t.name) : ''}" placeholder="e.g. Clean the ensuite"></label>
-    <label class="field">Room<select id="room-select">${roomOpts}</select></label>
-    <label class="field ${state.rooms.length ? 'hidden' : ''}" id="new-room-field">New room name<input type="text" id="f-room" placeholder="e.g. Ensuite"></label>
+    ${t ? `<label class="field">Room<select id="room-select">${roomOpts}</select></label>
+      <label class="field hidden" id="new-room-field">New room name<input type="text" id="f-room" placeholder="e.g. Ensuite"></label>`
+    : `<div class="field">Rooms <span class="muted small">(tick one or more)</span>
+        <div class="night-picks">${state.rooms.map(r => `<label><input type="checkbox" class="f-roompick" value="${r.id}" ${r.id === defaultRoom && filter !== 'all' ? 'checked' : ''}>${roomIcon(r)}${esc(r.name)}</label>`).join('')}</div>
+        <div class="row" style="margin-top:8px"><input type="text" id="f-room" placeholder="${state.rooms.length ? 'Or add a new room, e.g. Utility' : 'Room name, e.g. Kitchen'}" style="max-width:320px"></div>
+      </div>`}
     <label class="field">Category<select id="f-cat">${catOpts}</select></label>
     <label class="field">How often?<div class="row" style="margin-top:6px">Every <input type="number" id="f-n" min="1" value="${n}"> <select id="f-unit">${unitOpts}</select></div></label>
     ${t ? '' : `<label class="field">When was it last done?<select id="f-start">${START_OPTIONS}</select></label>`}
@@ -1563,23 +1567,38 @@ const actions = {
     const name = $('#f-name').value.trim();
     const n = Math.max(1, Math.round(+$('#f-n').value || 1));
     const every = n * +$('#f-unit').value;
-    let roomId = $('#room-select').value;
     if (!name) { $('#f-name').focus(); return; }
-    if (roomId === '__new') {
-      const rn = $('#f-room').value.trim();
-      if (!rn) { $('#f-room').focus(); return; }
-      roomId = ensureRoom(rn).id;
-    }
     let cat = $('#f-cat').value;
     if (cat === '__auto') cat = guessCategory(name, state.categories);
     const editing = !!ctx.id;
-    recordUndo((editing ? 'Edited: ' : 'Added: ') + name);
     if (editing) {
+      let roomId = $('#room-select').value;
+      if (roomId === '__new') {
+        const rn = $('#f-room').value.trim();
+        if (!rn) { $('#f-room').focus(); return; }
+        roomId = ensureRoom(rn).id;
+      }
+      recordUndo('Edited: ' + name);
       Object.assign(task(ctx.id), { name, every, roomId, cat });
-    } else {
-      addTask(roomId, name, every, startFor($('#f-start').value, every), cat);
+      save(); closeSheet(); render(); toast('Saved');
+      return;
     }
-    save(); closeSheet(); render(); toast(editing ? 'Saved' : 'Added: ' + name);
+    // Adding: one chore in each ticked room (plus a new room if one was typed)
+    const newRoom = $('#f-room').value.trim();
+    const roomIds = [...sheet.querySelectorAll('.f-roompick:checked')].map(x => x.value);
+    if (!roomIds.length && !newRoom) { toast('Tick at least one room'); return; }
+    recordUndo('Added: ' + name);
+    if (newRoom) { const r = ensureRoom(newRoom); if (!roomIds.includes(r.id)) roomIds.push(r.id); }
+    const start = startFor($('#f-start').value, every);
+    let added = 0, skipped = 0;
+    roomIds.forEach(roomId => {
+      if (state.tasks.some(x => x.roomId === roomId && x.name.toLowerCase() === name.toLowerCase())) { skipped++; return; }
+      addTask(roomId, name, every, start, cat);
+      added++;
+    });
+    save(); closeSheet(); render();
+    toast(added === 1 && !skipped ? 'Added: ' + name
+      : `Added "${name}" to ${added} room${added === 1 ? '' : 's'}` + (skipped ? ` · ${skipped} already had it` : ''), 'Undo', undoLast);
   },
   'add-task': () => openEdit(null),
   'update': () => checkForUpdate(true),

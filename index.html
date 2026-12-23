@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="HomePad">
 <!-- Bump this whenever you upload a new version, so the iPad knows to update itself. -->
-<meta name="app-version" content="2026-12-21.1">
+<meta name="app-version" content="2026-12-23.1">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>HomePad</title>
 <style>
@@ -245,6 +245,19 @@ input[type=time] { font-size: 17px; padding: 10px 12px; border-radius: 10px; bor
 /* ===================== Night dimming ===================== */
 #night { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 3s ease; z-index: 50; }
 #night.on { opacity: 0.55; }
+
+/* ===================== Festive season (15 Dec – 6 Jan) =====================
+   Pure decoration: pointer-events: none on everything, so taps go straight through to the tiles. */
+#snow { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 15; display: none; }
+#snow.on { display: block; }
+#sleigh { position: fixed; left: 0; top: 0; width: 260px; pointer-events: none; z-index: 16; display: none;
+  color: #3a3f47; opacity: 0.85; will-change: transform; }
+#sleigh * { pointer-events: none; }
+#sleigh svg { display: block; width: 100%; height: auto; overflow: visible; }
+#sleigh .deer { animation: gallop 0.5s ease-in-out infinite alternate; }
+#sleigh .deer.d2 { animation-delay: -0.17s; } #sleigh .deer.d3 { animation-delay: -0.34s; }
+@keyframes gallop { from { transform: translateY(-1.5px); } to { transform: translateY(1.5px); } }
+@media (prefers-color-scheme: dark) { #sleigh { color: #e4ddcf; opacity: 0.8; } }
 </style>
 </head>
 <body>
@@ -301,6 +314,46 @@ input[type=time] { font-size: 17px; padding: 10px 12px; border-radius: 10px; bor
 <div id="confirm"><div class="confirm-box"><p id="confirm-msg"></p>
   <div class="row" style="justify-content:flex-end"><button class="btn" id="confirm-no">Cancel</button><button class="btn danger" id="confirm-yes">OK</button></div>
 </div></div>
+<canvas id="snow" aria-hidden="true"></canvas>
+<div id="sleigh" aria-hidden="true"><svg viewBox="0 0 300 70" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <g id="deer">
+      <ellipse cx="22" cy="22" rx="14.5" ry="7.5"/>
+      <path d="M31 19 L38 8 L43 9.5 L37 22 Z"/>
+      <ellipse cx="44" cy="9" rx="5.5" ry="3.2" transform="rotate(14 44 9)"/>
+      <path d="M8.5 19 L4 15.5 L9.5 18 Z"/>
+      <g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
+        <path d="M40.5 7 L37 0.5 M38.6 3.6 L34.5 2.6 M42.5 6.5 L44 0 M43.3 3 L47 1.5"/>
+      </g>
+      <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M32 26 L38.5 27 L40.5 31.5"/><path d="M29.5 27.5 L35 30.5 L35.5 35"/>
+        <path d="M12.5 26 L4.5 28.5 L0.5 27.5"/><path d="M15.5 27.5 L8.5 32 L4.5 32.5"/>
+      </g>
+    </g>
+  </defs>
+  <g fill="currentColor">
+    <!-- harness -->
+    <path d="M70 36 L150 30 L198 30 L246 30" fill="none" stroke="currentColor" stroke-width="1.1"/>
+    <!-- reindeer, back to front -->
+    <use href="#deer" class="deer d3" x="140" y="10"/>
+    <use href="#deer" class="deer d2" x="188" y="10"/>
+    <use href="#deer" class="deer"    x="236" y="10"/>
+    <circle cx="285.3" cy="21.3" r="2.6" fill="#e0342c"/>
+    <!-- sack -->
+    <path d="M10 30 Q6 16 16 12 Q20 8 24 12 Q32 18 28 30 Z"/>
+    <!-- Santa -->
+    <circle cx="40" cy="26" r="11"/>
+    <circle cx="46" cy="12" r="6"/>
+    <path d="M39 10 L53 9.5 Q51 2.5 44 2 Q36 1.5 30 4.5 L31.5 6.5 Q36 4.8 40 6.5 Z"/>
+    <rect x="38" y="8.5" width="16" height="3.4" rx="1.7"/>
+    <circle cx="29.5" cy="5" r="2.2"/>
+    <path d="M48 24 L60 30 L57 32 L46 28 Z"/>
+    <!-- sleigh body and runner -->
+    <path d="M6 30 L64 30 Q72 30 70 40 Q68 48 58 48 L14 48 Q4 48 6 38 Z"/>
+    <path d="M2 56 L64 56 Q76 56 76 46 Q76 41 72 41" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M18 48 L16 56 M52 48 L54 56" fill="none" stroke="currentColor" stroke-width="2.2"/>
+  </g>
+</svg></div>
 <div id="night"></div>
 <div id="problem-bar" class="hidden"><span>Something went wrong.</span>
   <button id="problem-reload">Reload</button><button id="problem-dismiss">Dismiss</button></div>
@@ -481,7 +534,7 @@ function guessCategory(name, cats) {
 /* ---------- State ---------- */
 function freshState() {
   return { version: 1, rooms: [], categories: DEFAULT_CATEGORIES.map(c => ({ ...c })), tasks: [], routines: [],
-    settings: { nightDim: true, nightFrom: 22, nightTo: 7, routinesPaused: false } };
+    settings: { nightDim: true, nightFrom: 22, nightTo: 7, routinesPaused: false, festive: true } };
 }
 // Evening routine jobs: shown as a banner at the top on chosen nights, from `start` (orange) and red from `urgent`.
 // `days` are the nights it applies to (0 = Sunday night … 6 = Saturday night). It resets at 4am.
@@ -549,6 +602,7 @@ function normalize(s) {
   if (!Array.isArray(s.routines)) s.routines = [exampleRoutine()];
   if (!s.settings) s.settings = {};
   if (typeof s.settings.routinesPaused !== 'boolean') s.settings.routinesPaused = false;
+  if (typeof s.settings.festive !== 'boolean') s.settings.festive = true;
   s.tasks.forEach(t => {
     if (typeof t.cat !== 'string') t.cat = guessCategory(t.name, s.categories);
     if (!Array.isArray(t.history)) t.history = [];
@@ -1161,6 +1215,10 @@ sheet.addEventListener('change', e => {
     state.settings.nightTo = +$('#night-to').value;
     save(); applyNight();
   }
+  if (el.id === 'festive-on') {
+    state.settings.festive = el.checked;
+    save(); applyFestive();
+  }
 });
 const closeBtn = '<button class="icon-btn" data-action="close" aria-label="Close">✕</button>';
 
@@ -1286,6 +1344,8 @@ function openSettings() {
     <h3>Night dimming</h3>
     <label class="check-row"><input type="checkbox" id="night-on" ${s.nightDim ? 'checked' : ''}> Dim the screen at night</label>
     <div class="row">From <select id="night-from">${hours(s.nightFrom)}</select> to <select id="night-to">${hours(s.nightTo)}</select></div>
+    <h3>Festive season</h3>
+    <label class="check-row"><input type="checkbox" id="festive-on" ${s.festive ? 'checked' : ''}> Snow and Santa from 15 December to 6 January</label>
     ${problems().length ? `<h3>Problems</h3>
       <p class="muted small">Errors the app ran into. If anything here looks recent, send it to whoever looks after HomePad.</p>
       <ul class="log">${problems().slice().reverse().slice(0, 10).map(p =>
@@ -1730,6 +1790,106 @@ function applyNight() {
   const s = state.settings, h = new Date().getHours();
   const inWindow = s.nightFrom > s.nightTo ? (h >= s.nightFrom || h < s.nightTo) : (h >= s.nightFrom && h < s.nightTo);
   $('#night').classList.toggle('on', !!s.nightDim && inWindow);
+  applyFestive();
+}
+
+/* ---------- Festive season: falling snow + an occasional Santa ----------
+   Runs from 15 December to 6 January every year. Nothing here can be tapped (pointer-events: none),
+   it pauses during night dimming, and any error just switches it off quietly. */
+function festiveSeason(d) { const m = d.getMonth(), day = d.getDate(); return (m === 11 && day >= 15) || (m === 0 && day <= 6); }
+const snowCanvas = $('#snow'), sleighEl = $('#sleigh');
+const reduceMotion = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+let festiveOn = false, festiveBroken = false, snowRAF = 0, flakes = [], flakeSprites = null, snowLast = 0, snowDrawn = 0, santaTimer = 0, santaAnim = null;
+function festiveWanted() {
+  return !festiveBroken && !!state.settings.festive && festiveSeason(new Date()) && !$('#night').classList.contains('on') && !reduceMotion.matches;
+}
+function applyFestive() {
+  try {
+    const want = festiveWanted();
+    if (want === festiveOn) return;
+    festiveOn = want;
+    snowCanvas.classList.toggle('on', want);
+    if (want) { sizeSnow(); snowLast = 0; snowRAF = requestAnimationFrame(snowFrame); scheduleSanta(90000); }
+    else { cancelAnimationFrame(snowRAF); clearTimeout(santaTimer); if (santaAnim) santaAnim.cancel(); sleighEl.style.display = 'none'; }
+  } catch (e) { festiveBroken = true; festiveOn = false; snowCanvas.classList.remove('on'); }
+}
+function makeFlakeSprites() {
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  const col = dark ? 'rgba(255,255,255,0.85)' : 'rgba(120,150,190,0.55)';
+  return [3, 5, 8, 11].map((r, i) => {
+    const dpr = Math.min(2, window.devicePixelRatio || 1), c = document.createElement('canvas');
+    c.width = c.height = Math.ceil(r * 2 + 4) * dpr;
+    const g = c.getContext('2d'); g.scale(dpr, dpr); g.translate(r + 2, r + 2);
+    if (i < 2) { g.fillStyle = col; g.beginPath(); g.arc(0, 0, r * 0.6, 0, Math.PI * 2); g.fill(); }
+    else {   // six-armed snowflake
+      g.strokeStyle = col; g.lineWidth = i === 2 ? 1.2 : 1.5; g.lineCap = 'round';
+      for (let a = 0; a < 6; a++) {
+        g.save(); g.rotate(a * Math.PI / 3); g.beginPath();
+        g.moveTo(0, 0); g.lineTo(0, -r);
+        g.moveTo(0, -r * 0.55); g.lineTo(-r * 0.28, -r * 0.8); g.moveTo(0, -r * 0.55); g.lineTo(r * 0.28, -r * 0.8);
+        g.stroke(); g.restore();
+      }
+    }
+    return { c, size: r * 2 + 4 };
+  });
+}
+function sizeSnow() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1), w = innerWidth, h = innerHeight;
+  snowCanvas.width = Math.round(w * dpr); snowCanvas.height = Math.round(h * dpr);
+  snowCanvas.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0);
+  flakeSprites = makeFlakeSprites();
+  const count = Math.round(Math.min(60, w * h / 26000));   // about 50 on a 12.9" iPad
+  while (flakes.length < count) flakes.push(newFlake(w, h, true));
+  flakes.length = count;
+}
+function newFlake(w, h, anywhere) {
+  const kind = Math.random() < 0.6 ? (Math.random() < 0.5 ? 0 : 1) : (Math.random() < 0.7 ? 2 : 3);
+  return { x: Math.random() * w, y: anywhere ? Math.random() * h : -20, kind,
+    vy: 14 + kind * 7 + Math.random() * 14, sway: 10 + Math.random() * 18, phase: Math.random() * 6.3,
+    freq: 0.3 + Math.random() * 0.5, spin: (Math.random() - 0.5) * 0.6, rot: Math.random() * 6.3 };
+}
+function snowFrame(now) {
+  if (!festiveOn) return;
+  snowRAF = requestAnimationFrame(snowFrame);
+  if (now - snowDrawn < 32) return;             // ~30 frames a second is plenty for slow snow
+  const dt = snowLast ? Math.min(0.1, (now - snowLast) / 1000) : 0;
+  snowLast = snowDrawn = now;
+  try {
+    const g = snowCanvas.getContext('2d'), w = innerWidth, h = innerHeight, t = now / 1000;
+    g.clearRect(0, 0, w, h);
+    for (const f of flakes) {
+      f.y += f.vy * dt; f.rot += f.spin * dt;
+      if (f.y > h + 20) Object.assign(f, newFlake(w, h, false));
+      const sp = flakeSprites[f.kind], x = f.x + Math.sin(t * f.freq + f.phase) * f.sway;
+      if (f.kind < 2) g.drawImage(sp.c, x - sp.size / 2, f.y - sp.size / 2, sp.size, sp.size);
+      else { g.save(); g.translate(x, f.y); g.rotate(f.rot); g.drawImage(sp.c, -sp.size / 2, -sp.size / 2, sp.size, sp.size); g.restore(); }
+    }
+  } catch (e) { festiveBroken = true; festiveOn = false; cancelAnimationFrame(snowRAF); snowCanvas.classList.remove('on'); }
+}
+addEventListener('resize', () => { if (festiveOn) sizeSnow(); });
+if (reduceMotion.addEventListener) reduceMotion.addEventListener('change', applyFestive);
+// Santa flies across now and then: first about 1½ minutes after opening, then every 10–20 minutes.
+function scheduleSanta(ms) {
+  clearTimeout(santaTimer);
+  santaTimer = setTimeout(() => { flySanta(); scheduleSanta(600000 + Math.random() * 600000); }, ms);
+}
+function flySanta() {
+  if (!festiveOn || !sleighEl.animate || document.hidden) return;
+  try {
+    const w = innerWidth, h = innerHeight, sw = 260, rightward = Math.random() < 0.5;
+    const top = 70 + Math.random() * Math.max(40, h * 0.28 - 70);
+    const flip = rightward ? '' : ' scaleX(-1)';
+    const x0 = rightward ? -sw - 20 : w + 20, x1 = rightward ? w + 20 : -sw - 20;
+    const frames = [];
+    for (let i = 0; i <= 8; i++) {
+      const p = i / 8, x = x0 + (x1 - x0) * p, y = top + Math.sin(p * Math.PI * 2) * 18 - p * 30;
+      frames.push({ transform: `translate(${x}px, ${y}px) rotate(${(rightward ? -1 : 1) * Math.cos(p * Math.PI * 2) * 3}deg)${flip}` });
+    }
+    sleighEl.style.display = 'block';
+    if (santaAnim) santaAnim.cancel();
+    santaAnim = sleighEl.animate(frames, { duration: Math.max(9000, w * 11), easing: 'linear' });
+    santaAnim.onfinish = santaAnim.oncancel = () => { sleighEl.style.display = 'none'; };
+  } catch (e) { sleighEl.style.display = 'none'; }
 }
 
 /* ---------- Updates ----------
